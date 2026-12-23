@@ -31,7 +31,12 @@ class Server:
 
     def connect(self, timeout: float = 30.0) -> RCONClient:
         """Open a new RCON connection."""
-        return RCONClient("127.0.0.1", self.port, RCON_PASSWORD, timeout=timeout)
+        return connect(self.port, timeout)
+
+
+def connect(port: int, timeout: float = 30.0) -> RCONClient:
+    """Open an RCON connection to the server on ``port``."""
+    return RCONClient("127.0.0.1", port, RCON_PASSWORD, timeout=timeout)
 
 
 def _docker(*args: str) -> str:

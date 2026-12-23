@@ -1,7 +1,58 @@
 # factorio-rl-gym
 
-[Gymnasium](https://gymnasium.farama.org/) environments for reinforcement learning in
-Factorio 2.0. Early development: nothing here is stable yet.
+Building blocks for [Gymnasium](https://gymnasium.farama.org/) environments in Factorio 2.0. Early development: nothing here is stable yet.
+
+It provides the servers, the game client and the environment. You define the task: the starting
+world, what the agent sees and does, and what it is rewarded for.
+
+## Defining a task
+
+This agent decides when to put more coal into a furnace:
+
+```python
+import gymnasium
+import numpy as np
+
+from factorio_rl_gym import FactorioEnv, Game, Task, connect
+from factorio_rl_gym.game import Insert, Place, Scene
+
+
+class KeepFurnaceBurning(Task):
+    action_space = gymnasium.spaces.Discrete(3)  # wait, place the furnace, add coal
+    observation_space = gymnasium.spaces.Box(0, np.inf, (2,), np.float32)
+
+    def scene(self, rng):
+        coal = int(rng.integers(5, 20))
+        return Scene(size=8, inventory={"stone-furnace": 1, "coal": coal})
+
+    def decode(self, choice):
+        return [None, Place("stone-furnace", 3, 3), Insert("coal", 1, 3, 3)][choice]
+
+    def observe(self, state):
+        fuel = sum(entity.fuel.get("coal", 0) for entity in state.entities)
+        return np.array([state.inventory.get("coal", 0), fuel], dtype=np.float32)
+
+    def reward(self, before, after, rejected):
+        return -1.0 if rejected else float(self.observe(after)[1] > 0)
+
+
+def make_env(port=27000):
+    env = FactorioEnv(Game(connect(port)), KeepFurnaceBurning(), ticks_per_step=60)
+    return gymnasium.wrappers.TimeLimit(env, max_episode_steps=200)
+```
+
+`make_env()` returns a regular Gymnasium environment. Each step runs an exact number of game
+ticks, and the same seed and actions always give the same episode. A task can also end episodes
+(`terminated`) and mask actions (`action_mask`).
+
+Several environments run in parallel with one server each:
+
+```python
+from functools import partial
+
+if __name__ == "__main__":
+    envs = gymnasium.vector.AsyncVectorEnv([partial(make_env, 27000 + i) for i in range(4)])
+```
 
 ## Servers
 
