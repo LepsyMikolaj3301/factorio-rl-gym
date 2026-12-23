@@ -57,7 +57,13 @@ def start_servers(
     try:
         for port in range(first_port, first_port + count):
             server = Server(f"{LABEL}-{port}", port)
-            _docker("create", *_create_args(server))
+            try:
+                _docker("create", *_create_args(server))
+            except ServerError:
+                raise  # not created; the name may belong to a server that is already running
+            except BaseException:
+                servers.append(server)  # interrupted, so it may exist
+                raise
             servers.append(server)
             _docker("start", server.name)
         deadline = time.monotonic() + ready_timeout

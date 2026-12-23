@@ -94,6 +94,19 @@ def test_name_conflict_leaves_the_existing_server_alone(docker, monkeypatch):
     assert list_servers() == existing
 
 
+def test_interrupted_create_leaves_nothing_behind(docker, monkeypatch):
+    def interrupt_after_create(command, *args):
+        result = docker(command, *args)
+        if command == "create":
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setattr(servers, "_docker", interrupt_after_create)
+    with pytest.raises(KeyboardInterrupt):
+        start_servers(1, first_port=5000)
+    assert docker.containers == {}
+
+
 def test_waits_until_rcon_accepts_connections(docker, monkeypatch):
     attempts = []
 
