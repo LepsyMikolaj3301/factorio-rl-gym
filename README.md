@@ -3,6 +3,18 @@
 [Gymnasium](https://gymnasium.farama.org/) environments for reinforcement learning in
 Factorio 2.0. Early development: nothing here is stable yet.
 
+```python
+import gymnasium
+import factorio_rl_gym  # registers the environments
+
+env = gymnasium.make("factorio-rl-gym/IronPlates-v0", port=27000)
+observation, info = env.reset(seed=0)
+observation, reward, terminated, truncated, info = env.step(env.action_space.sample())
+```
+
+Each step runs an exact number of game ticks, and the same seed and actions always give the same
+episode.
+
 ## Servers
 
 Environments talk to headless Factorio servers running in Docker, one server per environment:
@@ -14,6 +26,25 @@ factorio-rl-gym stop         # removes all of them
 ```
 
 You do not need to own Factorio for this. The servers run without the Space Age expansion.
+
+## Environments
+
+`factorio-rl-gym/IronPlates-v0`: smelt as many iron plates as possible from one ore patch, using
+burner mining drills, stone furnaces and coal. See `IronPlates` for the actions and observations.
+
+Several environments run in parallel with one server each:
+
+```python
+from functools import partial
+
+envs = gymnasium.vector.AsyncVectorEnv(
+    [partial(gymnasium.make, "factorio-rl-gym/IronPlates-v0", port=27000 + i) for i in range(4)]
+)
+```
+
+To write your own, subclass `Task` and pass it to `FactorioEnv(game, task)`.
+
+`uv run python examples/random_agent.py` measures the speed on your machine.
 
 ## Controlling the game
 
