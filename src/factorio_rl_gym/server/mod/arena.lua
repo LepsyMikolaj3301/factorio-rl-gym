@@ -60,7 +60,8 @@ function arena.reset(scene)
 
   local force = arena.force()
   force.reset()
-  force.research_all_technologies()
+  -- Unlocks everything without the productivity and speed bonuses that research would add.
+  force.enable_all_recipes()
   force.get_item_production_statistics(surface).clear()
 
   if storage.inventory then

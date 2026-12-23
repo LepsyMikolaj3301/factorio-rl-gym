@@ -130,6 +130,22 @@ def test_rejections_that_need_an_entity(game):
     assert game.step(Take(3, 3), 0)[1] == "nothing to take"
 
 
+def test_entities_the_game_would_move_are_rejected(game):
+    game.reset(Scene(size=16, inventory={"rail": 2}))
+    state, rejected = game.step(Place("straight-rail", 11, 11), 0)
+    assert (rejected, state.entities, state.inventory) == ("not aligned", [], {"rail": 2})
+    assert game.step(Place("straight-rail", 12, 12), 0)[1] is None
+
+
+def test_everything_is_unlocked_without_research_bonuses(game, live_server):
+    connection = live_server.connect()
+    connection.send_command("/sc rcon.print(1)")
+    force = "game.forces.player"
+    query = f"{force}.mining_drill_productivity_bonus, {force}.recipes['rocket-silo'].enabled"
+    assert connection.send_command(f"/sc rcon.print(serpent.line{{{query}}})") == "{0, true}"
+    connection.close()
+
+
 def test_take_from_a_chest(game):
     game.step(Place("wooden-chest", 0, 0), 0)
     game.step(Insert("coal", 50, 0, 0), 0)

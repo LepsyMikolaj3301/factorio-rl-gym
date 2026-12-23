@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from typing import Any, Protocol
 
+from factorio_rcon import RCONBaseError
+
 _POLL_INTERVAL = 0.0005
 
 
@@ -156,7 +158,10 @@ class Game:
 
     def _call(self, operation: str, **arguments: Any) -> dict[str, Any]:
         request = json.dumps({"operation": operation, **arguments})
-        response = self._connection.send_command(f"/rl-gym {request}")
+        try:
+            response = self._connection.send_command(f"/rl-gym {request}")
+        except RCONBaseError as error:
+            raise GameError(f"lost the connection to the server: {error}") from error
         if not response:
             raise GameError(f"no answer to {operation!r}; is the mod loaded?")
         reply = json.loads(response)

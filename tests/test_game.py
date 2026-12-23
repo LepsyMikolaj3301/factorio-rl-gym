@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from factorio_rcon import RCONClosed
 
 from factorio_rl_gym import game as game_module
 from factorio_rl_gym.game import Game, GameError, Insert, Scene
@@ -66,6 +67,15 @@ def test_reset_sends_the_scene():
 def test_failures_raise(reply, message):
     with pytest.raises(GameError, match=message):
         Game(FakeConnection(reply)).step(None, ticks=1)
+
+
+def test_lost_connection_raises():
+    class LostConnection(FakeConnection):
+        def send_command(self, command):
+            raise RCONClosed("closed")
+
+    with pytest.raises(GameError, match="lost the connection"):
+        Game(LostConnection()).step(None, ticks=1)
 
 
 def test_step_timeout(monkeypatch):

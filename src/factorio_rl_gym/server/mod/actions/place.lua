@@ -24,8 +24,14 @@ return function(arena, action)
   if not arena.surface().can_place_entity(entity) then
     return "blocked"
   end
-  if not arena.surface().create_entity(entity) then
+  local created = arena.surface().create_entity(entity)
+  if not created then
     return "blocked"
+  end
+  -- The game moves some entities, such as rails, onto a coarser grid.
+  if created.position.x ~= entity.position[1] or created.position.y ~= entity.position[2] then
+    created.destroy()
+    return "not aligned"
   end
   arena.inventory().remove({ name = item.name, count = item.count })
 end

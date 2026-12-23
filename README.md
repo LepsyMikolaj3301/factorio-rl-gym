@@ -36,7 +36,7 @@ game.step(Place("burner-mining-drill", 3, 3, Direction.SOUTH), ticks=0)
 game.step(Place("stone-furnace", 3, 5), ticks=0)
 game.step(Insert("coal", 5, x=3, y=3), ticks=0)
 state, rejected = game.step(Insert("coal", 5, x=3, y=5), ticks=600)
-print(state.produced)  # {'iron-ore': 3, 'iron-plate': 1}
+print(state.produced)  # {'iron-ore': 2, 'iron-plate': 1}
 ```
 
 Each action is one file in `server/mod/actions/`. Connecting two entities with belts, pipes or
