@@ -1,0 +1,86 @@
+import json
+
+import pytest
+
+from factorio_rl_gym import game as game_module
+from factorio_rl_gym.game import Game, GameError, Insert, Scene
+
+STATE = {
+    "tick": 60,
+    "inventory": {"coal": 1},
+    "produced": {},
+    # Lua cannot tell an empty list from an empty object.
+    "entities": {},
+}
+
+
+class FakeConnection:
+    """Answers with prepared replies and records the requests."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.closed = False
+
+    def send_command(self, command):
+        name, request = command.split(" ", 1)
+        assert name == "/rl-gym"
+        self.requests.append(json.loads(request))
+        reply = self.replies.pop(0)
+        return reply if reply is None else json.dumps(reply)
+
+    def close(self):
+        self.closed = True
+
+
+def test_step_sends_the_action_and_waits_for_the_result():
+    connection = FakeConnection({}, {"pending": True}, {"state": STATE})
+    state, rejected = Game(connection).step(Insert("coal", 2, x=3, y=4), ticks=60)
+    assert connection.requests[0] == {
+        "operation": "step",
+        "action": {"type": "insert", "item": "coal", "count": 2, "x": 3, "y": 4},
+        "ticks": 60,
+    }
+    assert rejected is None
+    assert (state.tick, state.inventory, state.entities) == (60, {"coal": 1}, [])
+
+
+def test_rejection_is_returned():
+    connection = FakeConnection({"rejected": "blocked"}, {"state": STATE})
+    assert Game(connection).step(None, ticks=0)[1] == "blocked"
+
+
+def test_reset_sends_the_scene():
+    connection = FakeConnection({}, {"state": STATE})
+    Game(connection).reset(Scene(size=8, inventory={"coal": 1}))
+    assert connection.requests[0]["scene"] == {
+        "size": 8,
+        "resources": [],
+        "inventory": {"coal": 1},
+    }
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"), [({"error": "boom"}, "boom"), (None, "is the mod loaded")]
+)
+def test_failures_raise(reply, message):
+    with pytest.raises(GameError, match=message):
+        Game(FakeConnection(reply)).step(None, ticks=1)
+
+
+def test_step_timeout(monkeypatch):
+    monkeypatch.setattr(game_module, "_POLL_INTERVAL", 0.01)
+    connection = FakeConnection({}, *[{"pending": True}] * 5)
+    with pytest.raises(GameError, match="in time"):
+        Game(connection, step_timeout=0).step(None, ticks=1)
+
+
+def test_negative_ticks_are_refused():
+    with pytest.raises(ValueError, match="negative"):
+        Game(FakeConnection()).step(None, ticks=-1)
+
+
+def test_close():
+    connection = FakeConnection()
+    Game(connection).close()
+    assert connection.closed
