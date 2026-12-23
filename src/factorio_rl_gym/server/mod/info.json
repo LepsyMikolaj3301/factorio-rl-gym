@@ -1,0 +1,8 @@
+{
+  "name": "factorio-rl-gym",
+  "version": "0.1.0",
+  "title": "Factorio RL Gym",
+  "author": "Mikolaj Lepsy",
+  "factorio_version": "2.0",
+  "dependencies": ["base >= 2.0"]
+}

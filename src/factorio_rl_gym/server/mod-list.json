@@ -1,6 +1,7 @@
 {
   "mods": [
     { "name": "base", "enabled": true },
+    { "name": "factorio-rl-gym", "enabled": true },
     { "name": "elevated-rails", "enabled": false },
     { "name": "quality", "enabled": false },
     { "name": "space-age", "enabled": false }
