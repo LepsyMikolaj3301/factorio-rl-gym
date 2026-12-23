@@ -37,9 +37,14 @@ Several environments run in parallel with one server each:
 ```python
 from functools import partial
 
-envs = gymnasium.vector.AsyncVectorEnv(
-    [partial(gymnasium.make, "factorio-rl-gym/IronPlates-v0", port=27000 + i) for i in range(4)]
-)
+import gymnasium
+
+if __name__ == "__main__":
+    # The part before the colon makes every worker process import the package.
+    env_id = "factorio_rl_gym:factorio-rl-gym/IronPlates-v0"
+    envs = gymnasium.vector.AsyncVectorEnv(
+        [partial(gymnasium.make, env_id, port=27000 + i) for i in range(4)]
+    )
 ```
 
 To write your own, subclass `Task` and pass it to `FactorioEnv(game, task)`.
