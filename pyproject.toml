@@ -1,0 +1,41 @@
+[project]
+name = "factorio-rl-gym"
+version = "0.1.0"
+description = "Gymnasium environments for reinforcement learning in Factorio 2.0"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "factorio-rcon-py>=2.1.3",
+]
+
+[project.scripts]
+factorio-rl-gym = "factorio_rl_gym.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pre-commit", "pytest", "pytest-cov", "ruff", "ty"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = ["live: needs Docker and starts a real Factorio server"]
+
+[tool.coverage.run]
+source = ["factorio_rl_gym"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
