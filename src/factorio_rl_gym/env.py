@@ -47,7 +47,7 @@ class FactorioEnv[Observation, Choice](gymnasium.Env[Observation, Choice]):
     """Runs a :class:`Task` on one Factorio server.
 
     Every step applies one action and then runs exactly ``ticks_per_step`` ticks. Episodes have
-    no time limit of their own; ``gymnasium.make`` adds one.
+    no time limit of their own; add one with ``gymnasium.wrappers.TimeLimit``.
     """
 
     def __init__(self, game: Game, task: Task[Observation, Choice], ticks_per_step: int = 60):
