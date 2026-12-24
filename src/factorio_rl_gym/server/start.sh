@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the container. /rl-gym is this directory, mounted read-only.
 set -eu
-factorio=/opt/factorio/bin/x64/factorio
+factorio="/opt/factorio/bin/x64/factorio --config /rl-gym/config.ini"
 work=/tmp/rl-gym
 mkdir -p "$work/mods"
 cp /rl-gym/mod-list.json "$work/mods/"

@@ -66,6 +66,10 @@ factorio-rl-gym stop         # removes all of them
 
 You do not need to own Factorio for this. The servers run without the Space Age expansion.
 
+Each server uses about one CPU core while it runs, so more servers than physical cores add little.
+On a 4-core laptop, steps of 60 ticks in a small world run at about 250 per second with one server,
+750 with four and 900 with eight.
+
 ## Controlling the game
 
 `Game` is the low-level client. The world stands still except during `step`, which runs an exact
