@@ -8,7 +8,11 @@ from pathlib import Path
 
 from factorio_rcon import RCONBaseError, RCONClient
 
-IMAGE = "factoriotools/factorio:2.0.73"
+#: Pinned by digest because upstream rebuilds its tags: a release always runs the same server.
+IMAGE = (
+    "factoriotools/factorio:2.0.73"
+    "@sha256:6471fbfb7eab3abf55bb53fed632606ecf17bf930891bccddff724afab9ed94c"
+)
 LABEL = "factorio-rl-gym"
 CONTAINER_RCON_PORT = "27015/tcp"
 DEFAULT_PORT = 27000

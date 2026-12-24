@@ -38,4 +38,5 @@ SOFTWARE.
 ## Factorio
 
 Factorio is a trademark of Wube Software. This project is not affiliated with Wube Software
-and contains no game files. The Docker image downloads the free headless server.
+and contains no game files. The free headless server comes from the third-party
+`factoriotools/factorio` Docker image, which is downloaded when the first server starts.
