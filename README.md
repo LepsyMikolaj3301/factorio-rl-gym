@@ -5,6 +5,17 @@ Building blocks for [Gymnasium](https://gymnasium.farama.org/) environments in F
 It provides the servers, the game client and the environment. You define the task: the starting
 world, what the agent sees and does, and what it is rewarded for.
 
+## Installation
+
+```bash
+pip install factorio-rl-gym   # or: uv add factorio-rl-gym
+```
+
+You also need [Docker](https://docs.docker.com/engine/install/). The first `factorio-rl-gym start`
+downloads the server image (about 0.5 GB). The package contains the mod and mounts it into the
+[`factoriotools/factorio`](https://hub.docker.com/r/factoriotools/factorio) image, so there is no
+separate image to install or keep in step.
+
 ## Defining a task
 
 This agent decides when to put more coal into a furnace:
@@ -112,7 +123,16 @@ tests, which must cover at least 90% of the package. Run them all by hand with
 
 Tests against a real server need Docker: `uv run pytest -m live`.
 
+### Releasing
+
+1. Run `uv version --bump minor` (or `patch`) and merge that change.
+2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+`.github/workflows/release.yml` then builds the package, runs every test against the built wheel
+and publishes it to PyPI with
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored.
+
 ## License
 
-[MIT](LICENSE). Parts are derived from the Factorio Learning Environment, see
-[NOTICE.md](NOTICE.md).
+[MIT](https://github.com/LepsyMikolaj3301/factorio-rl-gym/blob/main/LICENSE). Parts are derived from the Factorio Learning Environment, see
+[NOTICE.md](https://github.com/LepsyMikolaj3301/factorio-rl-gym/blob/main/NOTICE.md).
