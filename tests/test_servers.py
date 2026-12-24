@@ -155,3 +155,9 @@ def test_live_server_accepts_commands(live_server):
     connection.send_command("/sc rcon.print(1)")
     assert connection.send_command("/sc rcon.print(script.active_mods.base)") == "2.0.73"
     assert live_server in list_servers()
+
+
+@pytest.mark.live
+def test_updates_run_on_one_thread(live_server):
+    # Factorio silently ignores unknown or misplaced settings, and more threads are much slower.
+    assert "update-runner-threads-count = 1\n" in servers._docker("logs", live_server.name)
