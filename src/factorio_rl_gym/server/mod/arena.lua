@@ -34,6 +34,11 @@ function arena.force()
   return game.forces.player
 end
 
+-- Game ticks since the reset.
+function arena.tick()
+  return game.tick - storage.started_at
+end
+
 -- What the agent carries.
 function arena.inventory()
   return storage.inventory
@@ -188,7 +193,7 @@ function arena.state()
   local inventory = {}
   add_contents(inventory, storage.inventory.get_contents())
   return {
-    tick = game.tick - storage.started_at,
+    tick = arena.tick(),
     inventory = inventory,
     entities = view.entities and entities() or nil,
     map = #view.map > 0 and map(view.map) or nil,

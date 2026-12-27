@@ -8,7 +8,7 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 from factorio_rcon import RCONBaseError
@@ -24,7 +24,24 @@ class Direction(IntEnum):
 
 
 @dataclass(frozen=True)
-class Place:
+class Action:
+    """Something the agent does in one step.
+
+    To make your own, subclass it as a frozen dataclass and set ``lua`` to a string that returns
+    ``function(arena, action)``. ``action`` has the fields of the dataclass. The function returns
+    nothing on success, or a string that says why the action was rejected.
+    """
+
+    #: ``None`` only for the built-in actions, whose Lua is in ``server/mod/actions``.
+    lua: ClassVar[str | None] = None
+
+    def __init_subclass__(cls) -> None:
+        if cls.lua is None and cls.__module__ != __name__:
+            raise TypeError(f"{cls.__name__} needs a class attribute `lua` with its Lua code")
+
+
+@dataclass(frozen=True)
+class Place(Action):
     """Place an entity from the inventory with its top-left tile at (x, y)."""
 
     name: str
@@ -34,7 +51,7 @@ class Place:
 
 
 @dataclass(frozen=True)
-class Remove:
+class Remove(Action):
     """Pick up the entity at (x, y) and everything inside it."""
 
     x: int
@@ -42,7 +59,7 @@ class Remove:
 
 
 @dataclass(frozen=True)
-class Insert:
+class Insert(Action):
     """Move up to ``count`` items from the inventory into the entity at (x, y)."""
 
     item: str
@@ -52,14 +69,11 @@ class Insert:
 
 
 @dataclass(frozen=True)
-class Take:
+class Take(Action):
     """Take everything from the output of the entity at (x, y)."""
 
     x: int
     y: int
-
-
-Action = Place | Remove | Insert | Take
 
 
 @dataclass(frozen=True)
@@ -76,11 +90,17 @@ class ResourcePatch:
 
 @dataclass(frozen=True)
 class Scene:
-    """What the world looks like at the start of an episode."""
+    """What the world looks like at the start of an episode.
+
+    ``lua`` is a string that returns ``function(arena, args)``, which runs once the rest is built.
+    ``args`` is ``lua_args``, which can hold anything that fits in JSON.
+    """
 
     size: int
     resources: Sequence[ResourcePatch] = ()
     inventory: Mapping[str, int] = field(default_factory=dict)
+    lua: str | None = None
+    lua_args: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -89,11 +109,13 @@ class View:
 
     ``map`` lists the entities and tiles to draw into ``State.map``. Where several cover the same
     tile, the one listed last is shown. ``entities=False`` leaves out the entity list, which is
-    slow in large worlds.
+    slow in large worlds. ``lua`` is a string that returns ``function(arena)``; what that function
+    returns, which must fit in JSON, becomes ``State.custom``.
     """
 
     map: Sequence[str] = ()
     entities: bool = True
+    lua: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.map) > 255:
@@ -121,6 +143,7 @@ class State:
 
     ``map`` is a read-only ``uint8`` array indexed ``[y, x]``: 0 is a tile with nothing from
     ``View.map``, 1 is its first name, 2 its second. It is ``None`` if the view has no names.
+    ``custom`` is what ``View.lua`` returned.
     """
 
     tick: int
@@ -128,6 +151,7 @@ class State:
     entities: Sequence[Entity]
     produced: Mapping[str, int]
     map: np.ndarray | None = None
+    custom: Any = None
 
 
 class _NoEntities(Sequence[Entity]):
@@ -174,9 +198,18 @@ class Game:
         """
         if ticks < 0:
             raise ValueError("ticks must not be negative")
-        payload = {"type": type(action).__name__.lower(), **asdict(action)} if action else None
+        payload = None
+        if action is not None:
+            payload = {"name": type(action).__name__, "lua": action.lua, "fields": asdict(action)}
         rejected = self._call("step", action=payload, ticks=ticks).get("rejected")
         return self._observe(), rejected
+
+    def run_lua(self, lua: str) -> Any:
+        """Run ``lua`` once and return its result, for example to explore the game while debugging.
+
+        It can use ``arena``, and the globals that other custom Lua has set since the reset.
+        """
+        return self._call("run_lua", lua=lua).get("result")
 
     def close(self) -> None:
         self._connection.close()
@@ -197,6 +230,7 @@ class Game:
             entities=entities,
             produced=state["produced"],
             map=_decode_map(state["map"]) if "map" in state else None,
+            custom=state.get("custom"),
         )
 
     def _call(self, operation: str, **arguments: Any) -> dict[str, Any]:

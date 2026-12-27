@@ -1,12 +1,13 @@
 import base64
 import json
 import zlib
+from dataclasses import dataclass
 
 import pytest
 from factorio_rcon import RCONClosed
 
 from factorio_rl_gym import game as game_module
-from factorio_rl_gym.game import Game, GameError, Insert, Scene, View
+from factorio_rl_gym.game import Action, Game, GameError, Insert, Scene, View
 
 STATE = {
     "tick": 60,
@@ -41,7 +42,11 @@ def test_step_sends_the_action_and_waits_for_the_result():
     state, rejected = Game(connection).step(Insert("coal", 2, x=3, y=4), ticks=60)
     assert connection.requests[0] == {
         "operation": "step",
-        "action": {"type": "insert", "item": "coal", "count": 2, "x": 3, "y": 4},
+        "action": {
+            "name": "Insert",
+            "lua": None,
+            "fields": {"item": "coal", "count": 2, "x": 3, "y": 4},
+        },
         "ticks": 60,
     }
     assert rejected is None
@@ -56,12 +61,42 @@ def test_rejection_is_returned():
 def test_reset_sends_the_scene_and_the_default_view():
     connection = FakeConnection({}, {"state": STATE})
     Game(connection).reset(Scene(size=8, inventory={"coal": 1}))
-    assert connection.requests[0]["view"] == {"map": [], "entities": True}
+    assert connection.requests[0]["view"] == {"map": [], "entities": True, "lua": None}
     assert connection.requests[0]["scene"] == {
         "size": 8,
         "resources": [],
         "inventory": {"coal": 1},
+        "lua": None,
+        "lua_args": {},
     }
+
+
+def test_custom_lua_is_sent_with_its_fields_and_its_result_is_in_the_state():
+    @dataclass(frozen=True)
+    class Heal(Action):
+        name: str
+        type: int
+        lua = "heal"
+
+    connection = FakeConnection({}, {"state": STATE | {"custom": [1]}}, {}, {"state": STATE})
+    game = Game(connection)
+    assert game.reset(Scene(8, lua="s", lua_args={"a": 1}), View(lua="v")).custom == [1]
+    assert connection.requests[0]["scene"]["lua_args"] == {"a": 1}
+    assert game.step(Heal("wall", 2), ticks=0)[0].custom is None
+    assert connection.requests[2]["action"] == {
+        "name": "Heal",
+        "lua": "heal",
+        "fields": {"name": "wall", "type": 2},
+    }
+
+
+def test_an_action_without_lua_is_refused():
+    with pytest.raises(TypeError, match="Place needs a class attribute `lua`"):
+        type("Place", (Action,), {})
+
+
+def test_run_lua_returns_the_result():
+    assert Game(FakeConnection({"result": 2}, {})).run_lua("return 2") == 2
 
 
 def test_a_map_can_replace_the_entity_list():
@@ -69,7 +104,7 @@ def test_a_map_can_replace_the_entity_list():
     reply = {key: value for key, value in STATE.items() if key != "entities"} | {"map": cells}
     connection = FakeConnection({}, {"state": reply})
     state = Game(connection).reset(Scene(size=2), View(map=["coal"], entities=False))
-    assert connection.requests[0]["view"] == {"map": ["coal"], "entities": False}
+    assert connection.requests[0]["view"] == {"map": ["coal"], "entities": False, "lua": None}
     assert state.map is not None
     assert state.map.tolist() == [[0, 1], [0, 255]]
     for use in (list, bool, lambda entities: entities[0]):
