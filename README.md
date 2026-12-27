@@ -137,9 +137,9 @@ tiles like any other. All servers read the same folder and never change it.
   that needs one of them does not start without it. Playing with them on is untested.
 - **Errors:** a mod that fails to load, because it is broken, misses a dependency or is for another
   Factorio version, raises a `ServerError` with Factorio's message. If a mod fails later, during play,
-  the server ends and you get a `GameError` about the lost connection, without the reason. Mods must support Factorio 2.0, and dependencies are not
-  downloaded. Factorio skips folders and `.zip` files it does not recognize as mods; their names are
-  then unknown.
+  the server ends and you get a `GameError` about the lost connection, without the reason.
+- **Not checked for you:** mods must support Factorio 2.0, and dependencies are not downloaded.
+  Factorio skips folders and `.zip` files it does not recognize as mods; their names are then unknown.
 - **Files:** other users of the machine must be able to read the folder, because the server runs as
   its own user. Only relative symbolic links that stay inside the folder work.
 - **Scripts of mods** are not told when an agent places an entity, so buildings that a mod controls by
