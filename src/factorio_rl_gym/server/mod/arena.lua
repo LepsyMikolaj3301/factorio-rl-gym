@@ -12,9 +12,6 @@ end
 
 local function create_surface()
   local surface = game.create_surface(SURFACE, {
-    -- Without a size of its own, the surface is limited to the tiny map the server starts with.
-    width = 2000000,
-    height = 2000000,
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
       entity = { treat_missing_as_default = false },
@@ -81,12 +78,8 @@ function arena.reset(scene)
   end
 
   for _, force in pairs(game.forces) do
-    force.reset()
+    force.reset() -- also clears the statistics
     force.reset_evolution()
-    force.get_item_production_statistics(surface).clear()
-    force.get_fluid_production_statistics(surface).clear()
-    force.get_kill_count_statistics(surface).clear()
-    force.get_entity_build_count_statistics(surface).clear()
   end
   -- Unlocks everything without the productivity and speed bonuses that research would add.
   arena.force().enable_all_recipes()

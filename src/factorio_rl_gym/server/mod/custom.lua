@@ -10,9 +10,32 @@ local custom = {}
 -- Why the game cannot go on until the next reset, or nil.
 custom.failure = nil
 
+-- Every way to write a character outside ASCII in UTF-8.
+local utf8_characters = {
+  "^[\194-\223].$",
+  "^\224[\160-\191].$",
+  "^[\225-\236\238\239]..$",
+  "^\237[\128-\159].$",
+  "^\240[\144-\191]..$",
+  "^[\241-\243]...$",
+  "^\244[\128-\143]..$",
+}
+
+-- Replaces bytes that are not UTF-8 with "?". They would end the connection for good.
+local function to_utf8(text)
+  return (text:gsub("[\128-\255][\128-\191]*", function(character)
+    for _, pattern in ipairs(utf8_characters) do
+      if character:find(pattern) then
+        return character
+      end
+    end
+    return "?"
+  end))
+end
+
 -- For xpcall. Lua can raise any value, but only text is sure to reach Python.
 function custom.traceback(message)
-  return debug.traceback(tostring(message), 2)
+  return to_utf8(debug.traceback(tostring(message), 2))
 end
 
 -- The globals of all user code. Assignments stay in this table, away from the mod's own globals.
@@ -80,8 +103,8 @@ function custom.checked(name, value)
       error(name .. " returned a number that is not finite", 0)
     end
   elseif kind == "string" then
-    if value:find("[\128-\255]") then
-      error(name .. " returned text that is not ASCII; pack it with helpers.encode_string", 0)
+    if to_utf8(value) ~= value then
+      error(name .. " returned text that is not UTF-8; pack it with helpers.encode_string", 0)
     end
   elseif kind ~= "nil" and kind ~= "boolean" then
     error(name .. " returned a " .. kind .. ", which Python cannot receive", 0)

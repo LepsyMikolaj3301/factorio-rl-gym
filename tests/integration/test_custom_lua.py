@@ -1,5 +1,6 @@
 """Tests of the Lua that users pass through Python, against a real server."""
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -106,11 +107,12 @@ def test_reset_undoes_what_custom_lua_changed(game):
         enemy.get_evolution_factor(surface),
         enemy.get_ammo_damage_modifier("melee"),
         enemy.get_kill_count_statistics(surface).get_input_count("stone-wall"),
+        arena.force().get_item_production_statistics(surface).get_input_count("coal"),
         surface.get_tile(-40, 3).name,
         storage.mine or 0,
       }
     """
-    clean = [0, 0, 0, 0, 0, "lab-dark-2", 0]
+    clean = [0, 0, 0, 0, 0, 0, "lab-dark-2", 0]
     assert game.run_lua(world) == clean
     game.run_lua("""
       local surface, enemy = arena.surface(), game.forces.enemy
@@ -122,9 +124,10 @@ def test_reset_undoes_what_custom_lua_changed(game):
       enemy.set_evolution_factor(0.5, surface)
       enemy.set_ammo_damage_modifier("melee", 2)
       enemy.get_kill_count_statistics(surface).on_flow("stone-wall", 3)
+      arena.force().get_item_production_statistics(surface).on_flow("coal", 4)
       storage.mine = 1
     """)
-    assert game.run_lua(world) == [1, 2, 0.5, 2, 3, "landfill", 1]
+    assert game.run_lua(world) == [1, 2, 0.5, 2, 3, 4, "landfill", 1]
     game.reset(Scene(size=8))
     assert game.run_lua(world) == clean
 
@@ -189,14 +192,33 @@ def test_an_error_in_a_handler_is_raised_by_its_step(game, ticks):
         ("{ a = { print } }", "a function"),
         ("{ arena.surface() }", "a userdata"),
         ("0 / 0", "not finite"),
+        ("1 / 0", "not finite"),
         ("{ [true] = 1 }", "boolean as key"),
-        ("'\\255'", "not ASCII"),
+        ("'\\255'", "not UTF-8"),
+        ("'\\195\\184\\184'", "not UTF-8"),
     ],
 )
 def test_values_python_cannot_receive_raise(game, value, message):
     with pytest.raises(GameError, match=rf"View\.lua returned .*{message}"):
         game.reset(Scene(8), View(lua=f"return function(arena) return {value} end"))
-    assert game.run_lua("return { 1, 'a', true, { b = 0.5 } }") == [1, "a", True, {"b": 0.5}]
+    assert game.run_lua("return { 1, 'Jørgnsen €😀', { b = 0.5 } }") == [
+        1,
+        "Jørgnsen €😀",
+        {"b": 0.5},
+    ]
+
+
+def test_error_text_that_is_not_utf8_keeps_the_connection(game):
+    with pytest.raises(GameError, match=r"za późno: \?"):
+        game.run_lua("error('za późno: \\255\\254')")
+    assert game.reset(Scene(8)).tick == 0
+
+
+def test_a_scene_cannot_leave_the_game_running(game):
+    game.reset(Scene(8, lua="return function() game.tick_paused = false end"))
+    paused, tick = game.run_lua("return { game.tick_paused, game.tick }")
+    time.sleep(0.2)
+    assert (paused, game.run_lua("return game.tick")) == (True, tick)
 
 
 class BuildWalls(Task[Any, Any]):
@@ -211,7 +233,7 @@ class BuildWalls(Task[Any, Any]):
         )
 
     def decode(self, choice):
-        return Build("stone-wall", "wall", [int(choice), 0])
+        return Build("stone-wall", "wall", [choice, 0])
 
     def observe(self, state):
         return np.array(state.custom, np.float32)
