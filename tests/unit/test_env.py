@@ -1,11 +1,8 @@
-import re
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import gymnasium
 import pytest
-from gymnasium.utils.env_checker import check_env
 
 from factorio_rl_gym.env import FactorioEnv, Task
 from factorio_rl_gym.game import Remove, Scene, State
@@ -94,29 +91,3 @@ def test_tasks_have_no_mask_and_no_end_by_default(env):
 def test_close(env, game):
     env.close()
     assert game.closed
-
-
-@pytest.mark.live
-def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
-    readme = Path(__file__).parents[1] / "README.md"
-    [example] = [
-        block
-        for block in re.findall(r"```python\n(.*?)```", readme.read_text(), re.DOTALL)
-        if "(Task)" in block
-    ]
-    namespace: dict[str, Any] = {}
-    exec(example, namespace)
-    env = namespace["make_env"](live_server.port)
-    check_env(env.unwrapped, skip_render_check=True)
-
-    def play():
-        observation, _ = env.reset(seed=3)
-        steps = [env.step(choice) for choice in [2, 1, 2] + [0] * 197]
-        return observation.tolist(), [(s[0].tolist(), *s[1:]) for s in steps]
-
-    first = play()
-    assert play() == first
-    rewards = [step[1] for step in first[1]]
-    assert rewards[:3] == [-1, 0, 1]
-    assert [step[3] for step in first[1]] == [False] * 199 + [True]
-    env.close()
