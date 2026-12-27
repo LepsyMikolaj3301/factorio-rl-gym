@@ -58,7 +58,7 @@ class Server:
         """Return the end of the log if the server is no longer running."""
         if _docker("inspect", "--format", "{{.State.Running}}", self.name) == "true":
             return None
-        return _docker("logs", "--tail", "20", self.name)
+        return _useful_part(_docker("logs", self.name))
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,14 @@ class OwnedServer(Server):
         if self._process.poll() is None:
             return None
         self._log.seek(0)
-        return "\n".join(self._log.read().decode(errors="replace").splitlines()[-20:])
+        return _useful_part(self._log.read().decode(errors="replace"))
+
+
+def _useful_part(log: str) -> str:
+    """Return what follows Factorio's first error, or the end of the log if it shows none."""
+    lines = log.splitlines()
+    first_error = next((i for i, line in enumerate(lines) if " Error " in line), -20)
+    return "\n".join(lines[first_error:])
 
 
 _lifelines: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()

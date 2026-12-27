@@ -199,6 +199,14 @@ def test_crashed_server_reports_its_log(docker, monkeypatch):
         start_servers(1)
 
 
+def test_a_long_crash_log_is_cut_to_the_error():
+    noise = [f"0.1 Info {i}" for i in range(30)]
+    trace = [f"stack {i}" for i in range(30)]
+    error = ["0.2 Error Util.cpp:81: my mistake", *trace]
+    assert servers._useful_part("\n".join([*noise, *error])) == "\n".join(error)
+    assert servers._useful_part("\n".join(noise)) == "\n".join(noise[-20:])
+
+
 def test_slow_server_times_out(docker):
     with pytest.raises(ServerError, match="not ready"):
         start_servers(1, ready_timeout=0)
