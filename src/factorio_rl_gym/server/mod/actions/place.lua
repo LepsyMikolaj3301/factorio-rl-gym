@@ -70,7 +70,10 @@ return function(arena, action)
     created.destroy()
   end
   if character then
-    items.collect(character.get_main_inventory())
+    -- Weapons, ammunition and armor go to slots of their own.
+    for index = 1, character.get_max_inventory_index() do
+      items.collect(character.get_inventory(index) or {})
+    end
     character.destroy()
   end
   if not aligned then
