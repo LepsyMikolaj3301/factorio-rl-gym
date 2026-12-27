@@ -192,7 +192,7 @@ class DefendTheChest(Task):
         return Scene(size=16, lua=WAVES, lua_args=args)
 
     def decode(self, choice):
-        return Strike(float(choice[0]), float(choice[1]))
+        return Strike(*choice)
 
     def observe(self, state):
         x, y = state.custom["biters"][0] if state.custom["biters"] else (0, 0)
@@ -229,8 +229,10 @@ They can use all of Factorio's API except `script`, and these functions:
 **What lasts.** Global variables, such as `chest` above, are shared by all your Lua. They, the
 handlers and the loaded code are gone at the next reset, which also restores tiles, removes all
 entities on the surface and resets every force's research, evolution and statistics. Other changes
-stay until you undo them: forces you created, diplomacy, `game.map_settings`, settings of the surface
-such as `peaceful_mode`, and other surfaces. If you need them, set them in every scene.
+stay until you undo them: forces you created, `game.map_settings`, settings of the surface such as
+`peaceful_mode`, and other surfaces. If you need them, set them in every scene. Do not replace
+functions in `arena` or in Lua's own tables such as `table`, and do not add console commands: that
+lasts until the server restarts and can break the package.
 
 **Repeatable episodes.** Take randomness from `rng` in `scene` and pass it in `lua_args`; for random
 numbers in Lua, pass a seed to `game.create_random_generator(seed)`. `math.random` continues across
