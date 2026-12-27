@@ -15,7 +15,7 @@ pytestmark = pytest.mark.live
 SCRIPT = """
 import gymnasium
 
-from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Scene
 
 
@@ -37,7 +37,7 @@ class Wait(Task):
 
 
 if __name__ == "__main__":
-    envs = make_vec(Wait, num_envs=1)
+    envs = start_envs(Wait, num_envs=1)
     envs.reset()
     print(envs._servers[0].name, flush=True)
 """
