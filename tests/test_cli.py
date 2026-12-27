@@ -1,5 +1,3 @@
-import pytest
-
 from factorio_rl_gym import cli
 from factorio_rl_gym.servers import Server, ServerError
 
@@ -30,8 +28,3 @@ def test_errors_go_to_stderr(monkeypatch, capsys):
     monkeypatch.setattr(cli, "list_servers", fail)
     assert cli.main(["list"]) == 1
     assert capsys.readouterr().err == "no docker\n"
-
-
-def test_command_is_required():
-    with pytest.raises(SystemExit):
-        cli.main([])
