@@ -52,7 +52,7 @@ def _readable_process_errors() -> Generator[None]:
 
 
 class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
-    """Runs one environment per server, each in its own process. Made by :func:`make_vec`.
+    """Runs one environment per server, each in its own process. Made by :func:`start_envs`.
 
     It owns ``servers``: they stop on :meth:`close` and at the latest when this process ends.
     """
@@ -114,7 +114,7 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
             stop_owned_servers(self._servers)
 
 
-def make_vec(
+def start_envs(
     task: Callable[[], Task[Any, Any]],
     num_envs: int,
     ticks_per_step: int = 60,

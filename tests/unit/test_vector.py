@@ -10,7 +10,7 @@ import pytest
 
 from factorio_rl_gym import vector
 from factorio_rl_gym.servers import Server, ServerError
-from factorio_rl_gym.vector import find_num_envs, make_vec
+from factorio_rl_gym.vector import find_num_envs, start_envs
 
 TASK: Any = None  # only ever passed to the replaced _make_env
 
@@ -64,7 +64,7 @@ def stopped(monkeypatch):
 
 
 def test_closing_twice_stops_its_own_servers_once(stopped):
-    envs = make_vec(TASK, num_envs=2)
+    envs = start_envs(TASK, num_envs=2)
     envs.reset()
     assert envs.step([0, 0])[0].tolist() == [1, 1]
     assert stopped == []
@@ -75,7 +75,7 @@ def test_closing_twice_stops_its_own_servers_once(stopped):
 
 
 def test_dropping_the_environments_stops_the_servers(stopped):
-    envs = make_vec(TASK, num_envs=1)
+    envs = start_envs(TASK, num_envs=1)
     del envs
     assert len(stopped) == 1
 
@@ -86,7 +86,7 @@ def test_a_task_that_cannot_be_created_stops_the_servers(stopped, monkeypatch):
 
     monkeypatch.setattr(vector, "_make_env", fail)
     with pytest.raises(ValueError, match="bad task"):
-        make_vec(TASK, num_envs=2)
+        start_envs(TASK, num_envs=2)
     assert len(stopped) == 1
 
 
@@ -96,13 +96,13 @@ def test_a_process_that_dies_while_starting_stops_the_servers(stopped, monkeypat
         vector, "_make_env", lambda *args: CountingEnv() if os.getpid() == parent else os._exit(1)
     )
     with pytest.raises(ServerError, match="ended unexpectedly"):
-        make_vec(TASK, num_envs=2)
+        start_envs(TASK, num_envs=2)
     assert stopped  # twice on Python 3.14, which also closes the unfinished object
 
 
 @pytest.mark.filterwarnings("ignore:.*ERROR")
 def test_a_failing_environment_raises_its_error_and_can_be_closed(stopped):
-    envs = make_vec(TASK, num_envs=2)
+    envs = start_envs(TASK, num_envs=2)
     envs.reset()
     with pytest.raises(RuntimeError, match="the game failed"):
         envs.step([0, 1])
@@ -111,17 +111,17 @@ def test_a_failing_environment_raises_its_error_and_can_be_closed(stopped):
 
 
 def test_a_process_that_dies_is_a_readable_error_and_can_be_closed(stopped):
-    envs = make_vec(TASK, num_envs=2)
+    envs = start_envs(TASK, num_envs=2)
     envs.reset()
     with pytest.raises(ServerError, match="ended unexpectedly"):
         envs.step([0, 2])
     with pytest.raises(ServerError, match="ended unexpectedly"):
-        make_vec(TASK, num_envs=1).reset(options={"die": True})
+        start_envs(TASK, num_envs=1).reset(options={"die": True})
     envs.close()
 
 
 def test_a_process_that_died_is_a_readable_error_when_rendering(stopped):
-    envs = make_vec(TASK, num_envs=2)
+    envs = start_envs(TASK, num_envs=2)
     envs.reset()
     envs.processes[1].kill()
     envs.processes[1].join()
@@ -139,7 +139,7 @@ def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
         return real_step_wait(self, timeout)
 
     real_step_wait = gymnasium.vector.AsyncVectorEnv.step_wait
-    envs = make_vec(TASK, num_envs=2)
+    envs = start_envs(TASK, num_envs=2)
     monkeypatch.setattr(gymnasium.vector.AsyncVectorEnv, "step_wait", step_wait)
     with pytest.raises(RuntimeError, match="step"):
         _ = envs.timings
