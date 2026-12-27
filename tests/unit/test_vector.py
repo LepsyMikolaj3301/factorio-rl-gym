@@ -97,7 +97,7 @@ def test_a_process_that_dies_while_starting_stops_the_servers(stopped, monkeypat
     )
     with pytest.raises(ServerError, match="ended unexpectedly"):
         make_vec(TASK, num_envs=2)
-    assert len(stopped) == 1
+    assert stopped  # twice on Python 3.14, which also closes the unfinished object
 
 
 @pytest.mark.filterwarnings("ignore:.*ERROR")

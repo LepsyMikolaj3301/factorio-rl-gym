@@ -12,9 +12,6 @@ end
 
 local function create_surface()
   local surface = game.create_surface(SURFACE, {
-    -- Without a size of its own, the surface is limited to the tiny map the server starts with.
-    width = 2000000,
-    height = 2000000,
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
       entity = { treat_missing_as_default = false },
