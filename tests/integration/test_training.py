@@ -6,7 +6,7 @@ import gymnasium
 import numpy as np
 import pytest
 
-from factorio_rl_gym import FactorioEnv, Game, Task
+from factorio_rl_gym import Task, make_vec
 from factorio_rl_gym.game import Insert, Place, Scene, View
 
 pytestmark = pytest.mark.live
@@ -35,26 +35,30 @@ class LightFurnace(Task[Any, Any]):
         return self.observe(state) == 2
 
 
-def test_q_learning_solves_a_task(live_server):
-    task_env = FactorioEnv(Game(live_server.connect()), LightFurnace(), ticks_per_step=10)
-    env = gymnasium.wrappers.TimeLimit(task_env, max_episode_steps=20)
+def test_q_learning_solves_a_task_in_parallel():
+    envs = make_vec(LightFurnace, num_envs=2, ticks_per_step=10, max_episode_steps=20)
     rng = np.random.default_rng(0)
     values = np.zeros((3, 3))
 
-    def play(explore):
-        observation, _ = env.reset()
-        total, done = 0.0, False
-        while not done:
-            greedy = int(values[observation].argmax())
-            action = int(rng.integers(3)) if rng.random() < explore else greedy
-            after, reward, terminated, truncated, _ = env.step(action)
-            target = reward + 0.9 * values[after].max() * (not terminated)
-            values[observation, action] += 0.5 * (target - values[observation, action])
-            observation, total, done = after, total + float(reward), terminated or truncated
-        return total
+    observations, _ = envs.reset()
+    done = np.zeros(2, bool)
+    for _ in range(200):
+        greedy = values[observations].argmax(axis=1)
+        actions = np.where(rng.random(2) < 0.5, rng.integers(3, size=2), greedy)
+        after, rewards, terminated, truncated, _ = envs.step(actions)
+        for i in np.flatnonzero(~done):  # the step after an episode's end only resets it
+            target = rewards[i] + 0.9 * values[after[i]].max() * (not terminated[i])
+            state = observations[i], actions[i]
+            values[state] += 0.5 * (target - values[state])
+        observations, done = after, terminated | truncated
 
-    for _ in range(30):
-        play(explore=0.5)
     # The best possible episode: place the furnace, then fuel it.
-    assert play(explore=0) == pytest.approx(0.9)
-    env.close()
+    observations, _ = envs.reset()
+    for expected in (-0.1, 1.0):
+        observations, rewards, *_ = envs.step(values[observations].argmax(axis=1))
+        assert rewards.tolist() == [expected] * 2
+
+    envs.reset()
+    limits = [envs.step([0, 0])[3].tolist() for _ in range(20)]
+    assert limits == [[False] * 2] * 19 + [[True] * 2]
+    envs.close()
