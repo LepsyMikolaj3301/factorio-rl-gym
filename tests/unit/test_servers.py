@@ -258,11 +258,22 @@ def test_owned_servers_run_until_they_are_stopped(owned_docker):
     assert owned_docker.read_text() == "ended\n" * 2
 
 
+def test_owned_servers_stop_when_nothing_refers_to_them(owned_docker):
+    started = start_owned_servers(2)
+    processes = [server._process for server in started]
+    del started
+    for process in processes:
+        process.wait(5)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
 def test_forked_children_do_not_keep_owned_servers_alive(owned_docker):
     [server] = start_owned_servers(1)
-    child = multiprocessing.get_context("fork").Process(target=time.sleep, args=(10,))
+    fork = multiprocessing.get_context("fork")
+    child = fork.Process(target=time.sleep, args=(60,), daemon=True)
     child.start()
-    stop_owned_servers([server])  # would wait for the child
+    stop_owned_servers([server])
+    assert owned_docker.read_text() == "ended\n"
     assert child.is_alive()
     child.kill()
     child.join()

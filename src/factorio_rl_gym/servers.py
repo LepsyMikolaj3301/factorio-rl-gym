@@ -203,8 +203,11 @@ def _run_owned(server: Server) -> OwnedServer:
     )
     assert process.stdin
     assert process.stdout
-    _lifelines.add(process.stdin)
-    return OwnedServer(server.name, server.port, process, process.stdin, process.stdout, log)
+    # Python keeps a dropped Popen until its process ends, so it must not hold the lifeline: servers
+    # that are no longer referenced would never stop.
+    lifeline, process.stdin = process.stdin, None
+    _lifelines.add(lifeline)
+    return OwnedServer(server.name, server.port, process, lifeline, process.stdout, log)
 
 
 def stop_owned_servers(servers: list[OwnedServer]) -> None:
@@ -221,6 +224,8 @@ def stop_owned_servers(servers: list[OwnedServer]) -> None:
         except subprocess.TimeoutExpired:
             # Not an exception, which would hide the error that made the caller stop the servers.
             warnings.warn(f"Docker has not stopped {server.name} yet", RuntimeWarning, stacklevel=2)
+        server._started.close()
+        server._log.close()
 
 
 def _prepare(count: int) -> None:

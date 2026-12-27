@@ -57,9 +57,7 @@ def stopped(monkeypatch):
     fork = multiprocessing.get_context("fork")
     monkeypatch.setattr(multiprocessing, "get_context", lambda method: fork)
     monkeypatch.setattr(vector, "start_owned_servers", start)
-    monkeypatch.setattr(
-        vector, "stop_owned_servers", lambda servers: servers and stopped.append(servers)
-    )
+    monkeypatch.setattr(vector, "stop_owned_servers", stop)
     monkeypatch.setattr(vector, "_make_env", lambda *args: CountingEnv())
     yield stopped
     gc.collect()  # environments left over from expected errors would show up in the next test
