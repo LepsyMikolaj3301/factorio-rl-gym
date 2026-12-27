@@ -71,7 +71,7 @@ action and starts a new episode.
 - **`if __name__ == "__main__":`** is required on macOS and Windows, and on Linux from Python 3.14.
   Each environment runs in its own process, which there imports your script again.
 - **Errors** in a task or a game are raised by `step` or `reset`, with the worker's traceback on
-  stderr. Close the environments afterwards. A game that hangs fails after a minute.
+  stderr. Close the environments afterwards. A game that hangs fails within about a minute.
 - Only Linux is tested. macOS and Windows should work through Docker Desktop, but nobody has checked.
 
 ## Defining a task
@@ -141,6 +141,20 @@ its remaining time then appears after that step.
 each needs about one CPU core while it runs. Start with the number of physical cores. On a 4-core
 laptop, steps of 60 ticks in a small world run at about 300 per second with one game, 750 with four
 and 800 with eight.
+
+Or measure it with your model before training, because changing the number later changes the batch
+size:
+
+```python
+from factorio_rl_gym import find_num_envs
+
+num_envs = find_num_envs(KeepFurnaceBurning, policy, ticks_per_step=60, max_episode_steps=200)
+```
+
+`policy` is a function from a batch of observations to a batch of actions, usually the forward pass.
+This starts and runs 1, 2, 4 and 8 games (`counts`) in turn, which takes about 30 seconds in all,
+and returns the number with the most steps per second. It does not include training updates.
+Like `make_vec`, it belongs under `if __name__ == "__main__":`.
 
 **`ticks_per_step`** decides how often the agent acts, so it is part of the task: changing it changes
 what the agent can learn. In a small world a tick takes about 0.03 ms, so below about 40 ticks a step

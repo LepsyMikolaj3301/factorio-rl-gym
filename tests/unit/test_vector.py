@@ -8,7 +8,7 @@ import pytest
 
 from factorio_rl_gym import vector
 from factorio_rl_gym.servers import Server, ServerError
-from factorio_rl_gym.vector import make_vec
+from factorio_rl_gym.vector import find_num_envs, make_vec
 
 TASK: Any = None  # only ever passed to the replaced _make_env
 real_is_free = vector._is_free
@@ -141,3 +141,25 @@ def test_no_free_ports_is_an_error(monkeypatch):
     monkeypatch.setattr(vector, "_is_free", lambda port: False)
     with pytest.raises(ServerError, match="free ports"):
         vector._free_ports(2)
+
+
+def test_the_fastest_number_of_environments_wins(stopped, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(vector, "time", clock)
+    seconds = {1: 0.1, 2: 0.12, 4: 0.3}
+
+    def policy(observations):
+        clock.now += seconds[len(observations)]
+        return observations * 0
+
+    assert find_num_envs(TASK, policy, counts=(1, 2, 4)) == 2
+    assert [len(servers) for servers in stopped] == [1, 2, 4]
+
+
+def test_a_failing_policy_stops_the_servers(stopped):
+    def policy(observations):
+        raise ValueError("bad model")
+
+    with pytest.raises(ValueError, match="bad model"):
+        find_num_envs(TASK, policy)
+    assert len(stopped) == 1

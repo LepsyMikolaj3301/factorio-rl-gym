@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
-from factorio_rl_gym import FactorioEnv, Game
+from factorio_rl_gym import FactorioEnv, Game, vector
 
 pytestmark = pytest.mark.live
 
@@ -32,6 +32,14 @@ def test_the_quick_start_runs_as_a_script(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "steps_per_second" in result.stdout
+
+
+def test_the_readme_finds_a_number_of_games(monkeypatch):
+    monkeypatch.setattr(vector, "_TRIAL_SECONDS", 0.2)
+    namespace: dict[str, Any] = {"policy": lambda observations: [0] * len(observations)}
+    exec(readme_example("(Task)"), namespace)
+    exec(readme_example("find_num_envs"), namespace)
+    assert namespace["num_envs"] in (1, 2, 4, 8)
 
 
 def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):

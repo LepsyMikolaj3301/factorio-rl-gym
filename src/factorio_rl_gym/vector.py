@@ -27,6 +27,7 @@ from factorio_rl_gym.servers import (
 )
 
 _TIMED_STEPS = 1000
+_TRIAL_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,35 @@ def make_vec(
         for server in servers
     ]
     return FactorioVectorEnv(env_fns, servers)
+
+
+def find_num_envs(
+    task: Callable[[], Task[Any, Any]],
+    policy: Callable[[Any], Any],
+    ticks_per_step: int = 60,
+    max_episode_steps: int | None = None,
+    counts: Sequence[int] = (1, 2, 4, 8),
+) -> int:
+    """Try each number of environments for two seconds and return the one with most steps/s.
+
+    ``policy`` maps a batch of observations to a batch of actions: the model's forward pass.
+    """
+    speeds: dict[int, float] = {}
+    for count in counts:
+        envs = make_vec(task, count, ticks_per_step, max_episode_steps)
+        try:
+            observations, _ = envs.reset()
+            for _ in range(10):  # first calls are slow, for example while a model is compiled
+                observations, *_ = envs.step(policy(observations))
+            steps = 0
+            start = time.perf_counter()
+            while (elapsed := time.perf_counter() - start) < _TRIAL_SECONDS:
+                observations, *_ = envs.step(policy(observations))
+                steps += count
+            speeds[count] = steps / elapsed
+        finally:
+            envs.close()
+    return max(speeds, key=speeds.__getitem__)
 
 
 def _make_env(
