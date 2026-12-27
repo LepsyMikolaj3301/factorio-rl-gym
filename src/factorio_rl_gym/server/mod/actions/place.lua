@@ -26,6 +26,15 @@ return function(arena, action)
   if not arena.contains(action.x, action.y, width, height) then
     return "outside the arena"
   end
+  -- The game would turn it to a direction that it can face. Only some rail entities have diagonals.
+  if
+    action.direction % 4 ~= 0
+    and prototype.supports_direction
+    and not prototype.has_flag("building-direction-8-way")
+    and not prototype.has_flag("building-direction-16-way")
+  then
+    return "cannot face there"
+  end
   local entity = {
     name = action.name,
     position = { action.x + width / 2, action.y + height / 2 },

@@ -17,7 +17,7 @@ _POLL_INTERVAL = 0.0005
 
 
 class Direction(IntEnum):
-    """The diagonals are for :class:`Walk`. Few entities can face them."""
+    """The diagonals are for :class:`Walk` and some rails. Other entities cannot face them."""
 
     NORTH = 0
     NORTHEAST = 2

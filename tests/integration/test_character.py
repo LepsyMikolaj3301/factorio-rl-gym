@@ -216,6 +216,20 @@ def test_without_a_body_its_actions_raise(game):
         game.step(Walk(Direction.EAST), 0)
 
 
+def test_only_rails_can_be_placed_diagonally(game):
+    items = {"transport-belt": 1, "fast-transport-belt": 1, "rail": 2, CHEST: 1}
+    game.reset(Scene(SIZE, inventory=items))
+    assert_rejected(
+        game, Place("fast-transport-belt", 5, 5, Direction.NORTHEAST), "cannot face there"
+    )
+    do(game, Place("transport-belt", 5, 5))
+    upgrade = Place("fast-transport-belt", 5, 5, Direction.NORTHEAST, replace=True)
+    assert_rejected(game, upgrade, "cannot face there")
+    do(game, Place(CHEST, 8, 8, Direction.NORTHEAST))  # has no direction
+    state = do(game, Place("straight-rail", 13, 13, Direction.SOUTHWEST))
+    assert [e.direction for e in state.entities if e.name == "straight-rail"] == [2]
+
+
 # Walking
 
 
