@@ -78,9 +78,9 @@ action and starts a new episode.
 
 A task is a subclass of `Task`, like the one above. Each step applies one action and then runs
 exactly `ticks_per_step` game ticks (60 are one second of game time). The same seed and actions
-always give the same episode, except with units such as biters. A task can also end episodes (`terminated`) and mask actions
-(`action_mask`). If it needs arguments, pass `make_vec` a function that creates it, such as
-`functools.partial(MyTask, size=16)`.
+always give the same episode, except with units such as biters. A task can also end episodes
+(`terminated`) and mask actions (`action_mask`). If it needs arguments, pass `make_vec` a function
+that creates it, such as `functools.partial(MyTask, size=16)`.
 
 ### Seeing the map
 
