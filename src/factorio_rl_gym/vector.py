@@ -53,7 +53,7 @@ def _readable_process_errors() -> Generator[None]:
 
 
 class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
-    """Runs one environment per server, each in its own process. Made by :func:`make_vec`.
+    """Runs one environment per server, each in its own process. Made by :func:`start_envs`.
 
     It owns ``servers``: they stop on :meth:`close` and at the latest when this process ends.
     """
@@ -111,7 +111,7 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
             stop_owned_servers(self._servers)
 
 
-def make_vec(
+def start_envs(
     task: Callable[[], Task[Any, Any]],
     num_envs: int,
     ticks_per_step: int = 60,
@@ -139,7 +139,7 @@ def find_num_envs(
     """Try each number of environments for two seconds and return the one with most steps/s.
 
     ``policy`` maps a batch of observations to a batch of actions: the model's forward pass.
-    The other arguments are those of :func:`make_vec`.
+    The other arguments are those of :func:`start_envs`.
     """
     speeds: dict[int, float] = {}
     servers = start_owned_servers(max(counts), mods=mods)

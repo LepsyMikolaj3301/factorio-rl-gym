@@ -25,7 +25,7 @@ coal into a furnace:
 import gymnasium
 import numpy as np
 
-from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Insert, Place, Scene
 
 
@@ -49,7 +49,7 @@ class KeepFurnaceBurning(Task):
 
 
 if __name__ == "__main__":
-    envs = make_vec(KeepFurnaceBurning, num_envs=4, ticks_per_step=60, max_episode_steps=200)
+    envs = start_envs(KeepFurnaceBurning, num_envs=4, ticks_per_step=60, max_episode_steps=200)
     observations, infos = envs.reset(seed=0)
     for _ in range(500):
         actions = envs.action_space.sample()  # your model goes here
@@ -58,12 +58,12 @@ if __name__ == "__main__":
     envs.close()
 ```
 
-`make_vec` starts one Factorio server per environment on free ports, which takes a few seconds, and
-returns a regular Gymnasium
-[vector environment](https://gymnasium.farama.org/api/vector/): `step` takes one action per game,
-runs all games at the same time and returns when the slowest is done. The games stand still between
-steps, however long the model takes. When an episode ends, the next `step` ignores that game's
-action and starts a new episode.
+You write one game, and `num_envs` is how many copies of it run. `start_envs` starts a Factorio
+server for each copy on a free port, which takes a few seconds, and returns one object for all of
+them, a regular Gymnasium [vector environment](https://gymnasium.farama.org/api/vector/). The loop
+goes over time, not over the games: `step` takes one action per game, runs all games at the same time
+and returns when the slowest is done. The games stand still between steps, however long the model
+takes. When an episode ends, the next `step` ignores that game's action and starts a new episode.
 
 - **Servers stop** on `envs.close()`, and within about a second when the script ends in any other
   way: without `close()`, by an exception, by Ctrl-C, or when it is killed or its terminal closed.
@@ -79,7 +79,7 @@ action and starts a new episode.
 A task is a subclass of `Task`, like the one above. Each step applies one action and then runs
 exactly `ticks_per_step` game ticks (60 are one second of game time). The same seed and actions
 always give the same episode. A task can also end episodes (`terminated`) and mask actions
-(`action_mask`). If it needs arguments, pass `make_vec` a function that creates it, such as
+(`action_mask`). If it needs arguments, pass `start_envs` a function that creates it, such as
 `functools.partial(MyTask, size=16)`.
 
 ### Seeing the map
@@ -124,7 +124,7 @@ Put the mods in a folder, unpacked or as the `.zip` files from the
 [mod portal](https://mods.factorio.com), and pass the folder:
 
 ```python
-envs = make_vec(MyTask, num_envs=4, mods="./my-mods")
+envs = start_envs(MyTask, num_envs=4, mods="./my-mods")
 ```
 
 `find_num_envs`, `start_servers` and `start_owned_servers` take the same `mods`, and the command line
@@ -190,7 +190,7 @@ num_envs = find_num_envs(KeepFurnaceBurning, policy, ticks_per_step=60, max_epis
 This runs 1, 2, 4 and 8 games in turn, which takes about 15 seconds, and returns the number with the
 most steps per second. It does not include training updates. If one of them fails, for example for
 lack of memory, the search stops with that error; pass smaller `counts`, such as `counts=(1, 2, 4)`.
-Like `make_vec`, it belongs under `if __name__ == "__main__":`.
+Like `start_envs`, it belongs under `if __name__ == "__main__":`.
 
 **`ticks_per_step`** decides how often the agent acts, so it is part of the task: changing it changes
 what the agent can learn. In a small world a tick takes about 0.03 ms, so below about 40 ticks a step
@@ -198,7 +198,7 @@ is mostly overhead, and longer steps simulate more game time per second.
 
 ## One environment, or another library
 
-`make_vec` manages servers for you. To do it yourself, start them and connect an environment to each
+`start_envs` manages servers for you. To do it yourself, start them and connect an environment to each
 port:
 
 ```python
@@ -213,7 +213,7 @@ def make_env(port=27000):
 ```bash
 factorio-rl-gym start -n 4   # ports 27000-27003, reachable from this machine only
 factorio-rl-gym list
-factorio-rl-gym stop         # removes all servers, including those of a running make_vec
+factorio-rl-gym stop         # removes all servers, including those of a running start_envs
 ```
 
 `start_servers` and `stop_servers` in `factorio_rl_gym.servers` do the same from Python. These
@@ -242,7 +242,7 @@ if __name__ == "__main__":
     stop_owned_servers(servers)
 ```
 
-Like those of `make_vec`, these servers use free ports and stop when the script ends in any way.
+Like those of `start_envs`, these servers use free ports and stop when the script ends in any way.
 
 ## Controlling the game
 

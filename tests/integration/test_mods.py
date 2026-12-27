@@ -10,7 +10,7 @@ import gymnasium
 import numpy as np
 import pytest
 
-from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Insert, Place, Scene, View
 from factorio_rl_gym.servers import ServerError, start_owned_servers, start_servers, stop_servers
 
@@ -92,8 +92,8 @@ def test_the_readme_example_plays_with_a_folder_of_mods(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("my-mods").symlink_to(folder)
     readme = (Path(__file__).parents[2] / "README.md").read_text()
-    [example] = re.findall(r"```python\n(envs = make_vec\(.*?mods=.*?)```", readme, re.S)
-    namespace: dict[str, Any] = {"make_vec": make_vec, "MyTask": FillBox}
+    [example] = re.findall(r"```python\n(envs = start_envs\(.*?mods=.*?)```", readme, re.S)
+    namespace: dict[str, Any] = {"start_envs": start_envs, "MyTask": FillBox}
     exec(example, namespace)
     envs = namespace["envs"]
     envs.reset()
