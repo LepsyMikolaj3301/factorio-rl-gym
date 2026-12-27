@@ -1,12 +1,24 @@
 import json
+import multiprocessing
+import os
 import signal
+import socket
 import threading
+import time
 
 import pytest
 from factorio_rcon import RCONConnectError
 
 from factorio_rl_gym import servers
-from factorio_rl_gym.servers import Server, ServerError, list_servers, start_servers, stop_servers
+from factorio_rl_gym.servers import (
+    Server,
+    ServerError,
+    list_servers,
+    start_owned_servers,
+    start_servers,
+    stop_owned_servers,
+    stop_servers,
+)
 
 
 class FakeDocker:
@@ -215,3 +227,112 @@ def test_ctrl_c_does_not_reach_docker(monkeypatch, tmp_path):
     script.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     assert servers._docker("create") == "finished"
+
+
+@pytest.fixture
+def owned_docker(monkeypatch, tmp_path):
+    """A docker whose containers write a line to the returned file when their input ends."""
+    ended = tmp_path / "ended"
+    ended.touch()
+    script = tmp_path / "docker"
+    script.write_text(f"""#!/bin/sh
+        [ "$1" = run ] || exit 0
+        if [ -e {tmp_path}/broken ]; then echo "port is already allocated" >&2; exit 125; fi
+        echo started
+        while read -r _; do :; done
+        echo ended >> {ended}
+        echo "the reason" >&2
+    """)
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(Server, "connect", lambda self, timeout: FakeConnection())
+    return ended
+
+
+def test_owned_servers_run_until_they_are_stopped(owned_docker):
+    started = start_owned_servers(2)
+    assert started[1].port == started[0].port + 1
+    assert [server._process.poll() for server in started] == [None, None]
+    stop_owned_servers(started)
+    stop_owned_servers(started)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
+def test_owned_servers_stop_when_nothing_refers_to_them(owned_docker):
+    started = start_owned_servers(2)
+    processes = [server._process for server in started]
+    del started
+    for process in processes:
+        process.wait(5)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
+def test_forked_children_do_not_keep_owned_servers_alive(owned_docker):
+    [server] = start_owned_servers(1)
+    fork = multiprocessing.get_context("fork")
+    child = fork.Process(target=time.sleep, args=(60,), daemon=True)
+    child.start()
+    stop_owned_servers([server])
+    assert owned_docker.read_text() == "ended\n"
+    assert child.is_alive()
+    child.kill()
+    child.join()
+
+
+def test_stopping_gives_up_when_docker_is_stuck(owned_docker, monkeypatch):
+    started = start_owned_servers(2)
+    monkeypatch.setattr(servers, "_STOP_TIMEOUT", 0.1)
+    for server in started:
+        server._process.send_signal(signal.SIGSTOP)
+    with pytest.warns(RuntimeWarning, match="has not stopped") as warned:
+        stop_owned_servers(started)
+    assert len(warned) == 2
+    for server in started:
+        server._process.send_signal(signal.SIGCONT)
+        server._process.wait(5)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
+def test_a_taken_port_is_an_error_although_a_server_answers_there(owned_docker):
+    (owned_docker.parent / "broken").touch()
+    with pytest.raises(ServerError, match="exited:\nport is already allocated"):
+        start_owned_servers(1)
+
+
+def test_an_owned_server_that_crashes_shows_its_log(owned_docker, monkeypatch):
+    def crash(self, timeout):
+        self._lifeline.close()
+        self._process.wait()
+        raise RCONConnectError("refused")
+
+    monkeypatch.setattr(Server, "connect", crash)
+    with pytest.raises(ServerError, match="exited:\nthe reason"):
+        start_owned_servers(1)
+
+
+def test_a_failed_start_stops_the_owned_servers(owned_docker):
+    with pytest.raises(ServerError, match="not ready"):
+        start_owned_servers(2, ready_timeout=0)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
+def test_a_script_imported_by_a_worker_starts_no_servers(monkeypatch):
+    monkeypatch.setattr(multiprocessing.current_process(), "_inheriting", True, raising=False)
+    with pytest.raises(RuntimeError, match="__main__"):
+        start_owned_servers(1)
+
+
+def test_ports_in_use_are_skipped(monkeypatch):
+    is_free = servers._is_free
+    with socket.create_server(("127.0.0.1", 0)) as used:
+        port = used.getsockname()[1]
+        choices = iter([port - 1, port + 1])
+        monkeypatch.setattr(servers.random.SystemRandom, "randrange", lambda *args: next(choices))
+        monkeypatch.setattr(servers, "_is_free", lambda p: p != port or is_free(p))
+        assert servers._free_ports(2) == port + 1
+
+
+def test_no_free_ports_is_an_error(monkeypatch):
+    monkeypatch.setattr(servers, "_is_free", lambda port: False)
+    with pytest.raises(ServerError, match="free ports"):
+        servers._free_ports(2)
