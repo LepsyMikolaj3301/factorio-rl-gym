@@ -240,14 +240,16 @@ def test_render_shows_the_whole_arena_and_changes_nothing(game, console):
     scene = Scene(
         size=8,
         resources=[ResourcePatch("coal", 0, 0, 2, 1)],
-        inventory={FURNACE: 1, "burner-inserter": 1},
+        inventory={FURNACE: 1, "burner-inserter": 1, "coal": 1},
     )
     game.reset(scene)
     console("""
         surface.set_tiles({{name = "water", position = {7, 1}}})
         surface.create_entity({name = "small-biter", position = {1.5, 6.5}, force = "enemy"})
         surface.create_entity({name = "small-biter", position = {-0.1, 6.5}, force = "enemy"})
-        surface.create_entity({name = "explosion", position = {5.5, 6.5}})
+        for name, position in pairs({["stone-furnace"] = {5, 6}, ["straight-rail"] = {3, 5}}) do
+          surface.create_entity({name = name, position = position, force = "player"}).die()
+        end
     """)
     game.step(Place(FURNACE, 4, 2), 0)
     before, _ = game.step(Place("burner-inserter", 6, 2, Direction.WEST), 0)
@@ -258,12 +260,14 @@ def test_render_shows_the_whole_arena_and_changes_nothing(game, console):
     def color(x, y):  # beside the arrow
         return tuple(image[y * 32 + 4, x * 32 + 4].tolist())
 
-    floor, coal, furnace = color(5, 6), (0, 0, 0), (240, 125, 30)
+    floor, coal, furnace = color(7, 7), (0, 0, 0), (240, 125, 30)
     red, green, blue = color(7, 1)
     assert red < green < blue  # water
     assert color(1, 6)[0] == 255 > 100 > max(color(1, 6)[1:])  # red, an enemy
     assert [color(x, 0) for x in range(3)] == [coal, coal, floor]
     assert [color(x, 3) for x in range(3, 7)] == [floor, furnace, furnace, floor]
+    destroyed = [color(x, y) for x in range(2, 6) for y in range(4, 7)]
+    assert destroyed == [floor] * 12
     # Facing west, an inserter takes from the west and its arrow points east, where it widens left.
     arrow = (image[64:96, 192:224] == 40).all(axis=2)[1:-1, 1:-1]
     assert arrow[:, :15].sum() > arrow[:, 15:].sum() > 0

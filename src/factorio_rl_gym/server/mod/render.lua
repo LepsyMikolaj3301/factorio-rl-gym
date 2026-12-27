@@ -6,10 +6,14 @@ local TYPE_COLORS = {
   ["electric-pole"] = { 240, 240, 240 },
   ["furnace"] = { 240, 125, 30 },
   ["inserter"] = { 70, 200, 90 },
+  ["item-entity"] = { 255, 150, 190 },
   ["lab"] = { 170, 90, 200 },
   ["logistic-container"] = { 140, 90, 45 },
   ["mining-drill"] = { 0, 165, 170 },
 }
+
+-- What destroyed buildings leave behind.
+local REMAINS = { ["corpse"] = true, ["rail-remnants"] = true }
 
 -- The floor of an arena. Its own colours are too dark to see coal on it.
 local FLOOR = { "lab-dark-1", "lab-dark-2" }
@@ -21,9 +25,7 @@ end
 
 local function entity_color(entity, force)
   local prototype = entity.prototype
-  if prototype.map_color then
-    return rgb(prototype.map_color)
-  elseif force.is_enemy(entity.force) then
+  if force.is_enemy(entity.force) then
     return rgb(prototype.enemy_map_color)
   end
   return TYPE_COLORS[entity.type] or rgb(prototype.friendly_map_color)
@@ -67,8 +69,8 @@ return function(arena)
   local entities = {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
     local position, width, height = entity.position, entity.tile_width, entity.tile_height
-    -- Effects such as smoke and corpses have no size and no number, robots only have no size.
-    if width > 0 or entity.unit_number then
+    -- Effects such as explosions have no size and no number, robots only have no size.
+    if not REMAINS[entity.type] and (width > 0 or entity.unit_number) then
       local key = entity.name .. " " .. entity.force.name
       local color = indices[key] or index_of(key, entity_color(entity, force))
       if entity.type == "resource" and width == 1 then
