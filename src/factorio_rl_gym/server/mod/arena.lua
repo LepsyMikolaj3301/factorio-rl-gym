@@ -110,6 +110,9 @@ function arena.reset(scene)
     error("the character is outside the arena")
   end
   body.reset(surface, arena.force(), at)
+  if at then
+    arena.on(defines.events.on_tick, body.keep_inside)
+  end
   if storage.inventory then
     storage.inventory.destroy()
   end

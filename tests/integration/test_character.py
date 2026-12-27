@@ -349,6 +349,44 @@ def test_the_edge_stops_a_vehicle_and_the_driver_gets_out_inside(game, vehicle):
     assert position(do(game, Walk(Direction.SOUTHEAST), 30)) > (x + 1, y + 1)  # not stuck
 
 
+def test_vehicles_end_their_drive(game):
+    start(game, at=(5, 20), car=1, coal=5)
+    do(game, Place("car", 7, 20))
+    do(game, Insert("coal", 5, 7, 20))
+    do(game, EnterVehicle(7, 20))
+    speed = "return arena.character().vehicle.speed"
+    do(game, Drive("accelerating"), 30)
+    fast = game.run_lua(speed)
+    rolling = position(game.step(None, 10)[0])
+    assert 0 < game.run_lua(speed) < fast  # the pedal is up, but the car rolls on
+    do(game, LeaveVehicle())
+    [car] = game.step(None, 60)[0].entities
+    assert (car.x, car.y) == (rolling[0] - 1, round(rolling[1] - 1))
+
+
+def test_the_edge_takes_the_speed_of_a_car(game):
+    start(game, at=(5, 5), car=1, coal=5)
+    do(game, Place("car", 7, 5))
+    do(game, Insert("coal", 5, 7, 5))
+    do(game, EnterVehicle(7, 5))
+    do(game, Drive("accelerating"), 300)
+    assert do(game, Drive("reversing"), 20).character.y > 2
+
+
+def test_the_edge_stops_other_vehicles_without_ending_the_server(game):
+    start(game, at=(5, 5))
+    game.run_lua("""
+      local spidertron = arena.surface().create_entity({
+        name = "spidertron", position = { 10, 10 }, force = arena.force(),
+      })
+      spidertron.set_driver(arena.character())
+      spidertron.autopilot_destination = { 60, 10 }
+    """)
+    state, _ = game.step(None, 600)
+    assert SIZE - 3 < state.character.x < SIZE
+    assert do(game, LeaveVehicle()).character.vehicle is None
+
+
 def test_vehicles_that_cannot_be_entered(game):
     start(game, car=1, wooden_chest=1)
     do(game, Place("car", 10, 5))

@@ -5,7 +5,9 @@ return function(arena)
   if not vehicle then
     return "not in a vehicle"
   end
-  vehicle.speed = 0 -- it could roll out of the arena
+  if vehicle.type == "car" then -- not all vehicles have a speed that can be set
+    vehicle.speed = 0 -- it could roll out of the arena
+  end
   vehicle.set_driver(nil)
   local x, y, size = character.position.x, character.position.y, storage.size
   if x < 0.5 or y < 0.5 or x > size - 0.5 or y > size - 0.5 then

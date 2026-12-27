@@ -4,7 +4,7 @@
 local body = {}
 
 -- The play area has no walls. This runs in every tick, only while there is a character.
-local function keep_inside()
+function body.keep_inside()
   if not storage.character.valid then
     return
   end
@@ -15,7 +15,7 @@ local function keep_inside()
   local y = math.max(y_margin, math.min(size - y_margin, position.y))
   if x ~= position.x or y ~= position.y then
     moving.teleport({ x, y })
-    if moving ~= storage.character then
+    if moving.type == "car" then -- not all vehicles have a speed that can be set
       moving.speed = 0
     end
   end
@@ -32,7 +32,6 @@ function body.reset(surface, force, at)
       position = { at[1] + 0.5, at[2] + 0.5 },
       force = force,
     })
-  script.on_nth_tick(1, at and keep_inside or nil)
 end
 
 -- Ends what the last action started: these states would last until they are changed.
@@ -56,7 +55,7 @@ function body.describe()
   if not character or not character.valid then
     return nil
   end
-  keep_inside() -- the last tick may have moved it out
+  body.keep_inside() -- the last tick may have moved it out
   local position = (character.vehicle or character).position -- the driver's follows a tick later
   local equipment, crafting = {}, {}
   for _, slots in pairs({ "character_guns", "character_ammo", "character_armor" }) do
