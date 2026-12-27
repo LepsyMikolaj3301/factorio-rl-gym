@@ -20,6 +20,9 @@ return function(arena, action)
   if not entity or not arena.contains(action.x, action.y, 1, 1) then
     return "nothing there"
   end
+  if action.count < 1 then
+    return "nothing to mine"
+  end
   local products = items.products(entity.prototype)
   if entity.type == "item-entity" then
     products = { { name = entity.stack.name, count = entity.stack.count } }

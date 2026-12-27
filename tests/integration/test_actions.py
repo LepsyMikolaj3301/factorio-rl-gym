@@ -111,6 +111,36 @@ def test_rotate(game):
     assert game.run_lua(f"{ends} return r") == ["output", "input"]
 
 
+def test_turning_never_reaches_the_pipes_on_the_way(game):
+    start(
+        game,
+        Place("storage-tank", 0, 0),
+        Place("pipe", 3, 0),
+        Place("chemical-plant", 8, 0),
+        SetRecipe(8, 0, "sulfuric-acid"),
+        Place("pipe", 11, 0),
+    )
+    game.run_lua("""
+      for i, x in pairs({ 0, 3, 8, 11 }) do
+        local fluid = i % 2 == 1 and "water" or "crude-oil"
+        arena.entity_at(x, 0).insert_fluid({ name = fluid, amount = 50 })
+      end
+    """)
+    fluids = """
+      local r = {}
+      for i, x in pairs({ 0, 3, 8, 11 }) do
+        r[i] = arena.entity_at(x, 0).get_fluid_contents()
+      end
+      return r
+    """
+    before = game.run_lua(fluids)
+    assert before == [{"water": 50}, {"crude-oil": 50}] * 2
+    assert_rejected(game, Rotate(0, 0, Direction.SOUTH), "cannot face there")
+    assert_rejected(game, Rotate(0, 0, Direction.WEST), "cannot face there")
+    do(game, Rotate(8, 0, Direction.SOUTH))
+    assert game.run_lua(fluids) == before
+
+
 def test_repair_uses_as_much_of_the_packs_as_a_robot_would(game):
     start(game, Place(ASSEMBLER, 0, 0), Place("stone-wall", 5, 0), repair_pack=1)
     assert_rejected(game, Repair(0, 0), "not damaged")
@@ -176,14 +206,40 @@ def test_changing_recipes_does_not_refill_magazines(game):
       local stack = arena.inventory().find_item_stack("firearm-magazine")
       return { stack.count, stack.ammo }
     """
-    for change in [
-        SetRecipe(0, 0, None),
-        SetRecipe(0, 0, "piercing-rounds-magazine"),
-    ]:
-        do(game, change)
-        game.step(Insert("firearm-magazine", 5, 0, 0), 0)
-    do(game, Remove(0, 0))
+    assert do(game, Insert("firearm-magazine", 5, 0, 0)).inventory == {}
+    do(game, SetRecipe(0, 0, None))
     assert game.run_lua(ammo) == [5, 3]
+
+
+def test_moving_a_part_of_used_magazines_keeps_the_rounds(game):
+    start(
+        game,
+        Place("gun-turret", 0, 0),
+        lua="""return function(arena)
+          arena.inventory().insert({ name = "firearm-magazine", count = 5, ammo = 4 })
+        end""",
+    )
+    rounds = """
+      local function rounds(inventory)
+        local stack = inventory.find_item_stack("firearm-magazine")
+        return (stack.count - 1) * 10 + stack.ammo
+      end
+      return { rounds(arena.entity_at(0, 0).get_inventory(1)), rounds(arena.inventory()) }
+    """
+    game.run_lua("""
+      arena.entity_at(0, 0).insert({ name = "firearm-magazine", count = 98, ammo = 7 })
+    """)
+    assert game.run_lua(rounds) == [977, 44]
+    do(game, Insert("firearm-magazine", 5, 0, 0))
+    assert game.run_lua(rounds) == [1000, 21]
+
+    game.run_lua("""
+      arena.entity_at(0, 0).get_inventory(1)[1].set_stack({ name = "firearm-magazine", count = 63 })
+      arena.inventory().resize(1)
+      arena.inventory()[1].set_stack({ name = "firearm-magazine", count = 56, ammo = 3 })
+    """)
+    do(game, Take(0, 0, "firearm-magazine"))
+    assert sum(game.run_lua(rounds)) == 630 + 553
 
 
 def test_recipes_that_are_not_available(game):
@@ -311,7 +367,7 @@ def test_a_splitter_sorts(game):
 
 def test_limited_slots(game):
     start(game, Place(CHEST, 0, 0), Place(POLE, 5, 0), coal=1000)
-    for slots, inserted in [(0, 0), (2, 100), (None, 800), (100, 800)]:
+    for slots, inserted in [(-1, 0), (0, 0), (2, 100), (None, 800), (100, 800)]:
         do(game, LimitSlots(0, 0, slots))
         state, _ = game.step(Insert("coal", 1000, 0, 0), 0)
         assert state.inventory["coal"] == 1000 - inserted
@@ -325,8 +381,10 @@ def test_copy_settings(game):
         Place(ASSEMBLER, 5, 0),
         Place(CHEST, 10, 0),
         Place("iron-chest", 12, 0),
+        Place("chemical-plant", 15, 0),
         SetRecipe(0, 0, "iron-gear-wheel"),
         SetRecipe(5, 0, "iron-chest"),
+        SetRecipe(15, 0, "sulfur"),
         Insert("iron-plate", 10, 5, 0),
         LimitSlots(10, 0, 3),
         iron_plate=10,
@@ -336,6 +394,8 @@ def test_copy_settings(game):
     do(game, CopySettings(10, 0, 12, 0))
     assert game.run_lua("return arena.entity_at(12, 0).get_inventory(1).get_bar()") == 4
     assert_rejected(game, CopySettings(10, 0, 0, 0), "not compatible")
+    assert_rejected(game, CopySettings(15, 0, 0, 0), "not compatible")
+    assert game.run_lua("return arena.entity_at(0, 0).get_recipe().name") == "iron-gear-wheel"
 
 
 def test_mining_by_hand(game):
@@ -343,7 +403,7 @@ def test_mining_by_hand(game):
         game,
         Place(CHEST, 3, 0),
         resources=[
-            ResourcePatch("iron-ore", 0, 0, 4, 1, amount=5),
+            ResourcePatch("iron-ore", -1, 0, 5, 1, amount=5),
             ResourcePatch("uranium-ore", 0, 5, 1, 1),
         ],
         lua="""return function(arena)
@@ -362,6 +422,8 @@ def test_mining_by_hand(game):
     assert do(game, Mine(5, 5)).inventory["coal"] == 7
     assert do(game, Mine(10, 10)).inventory["stone"] == 20
     assert_rejected(game, Mine(10, 10), "nothing there")
+    assert_rejected(game, Mine(2, 0, 0), "nothing to mine")
+    assert_rejected(game, Mine(-1, 0), "nothing there")
     assert_rejected(game, Mine(3, 0), "blocked")
     assert_rejected(game, Mine(0, 5), "cannot be mined by hand")
 
@@ -489,6 +551,38 @@ def test_replace(game):
     )
 
 
+def test_replacing_a_chest_returns_weapons_and_armor(game):
+    start(game, Place("steel-chest", 0, 0), wooden_chest=1)
+    game.run_lua("""
+      local chest = arena.entity_at(0, 0)
+      chest.insert({ name = "wood", count = 1600 }) -- fills the new chest
+      for _, name in pairs({ "pistol", "light-armor", "firearm-magazine" }) do
+        chest.insert({ name = name })
+      end
+    """)
+    assert do(game, Place(CHEST, 0, 0, replace=True)).inventory == {
+        "steel-chest": 1,
+        "pistol": 1,
+        "light-armor": 1,
+        "firearm-magazine": 1,
+    }
+
+
+def test_entities_that_are_locked_or_outside_are_left_alone(game):
+    start(
+        game,
+        Place(CHEST, 0, 0),
+        lua="""return function(arena)
+          arena.surface().create_entity({
+            name = "wooden-chest", position = { -0.5, 0.5 }, force = arena.force(),
+          })
+        end""",
+    )
+    game.run_lua("arena.entity_at(0, 0).minable_flag = false")
+    assert_rejected(game, Remove(0, 0), "not removable")
+    assert_rejected(game, Remove(-1, 0), "nothing there")
+
+
 def test_placing_tells_other_code(game):
     start(
         game,
@@ -515,6 +609,12 @@ def test_a_full_inventory_changes_nothing(game):
         Place(CHEST, 5, 0),
         Insert("wood", 200, 5, 0),
         PlaceTile("stone-path", 9, 0),
+        Place(BELT, 15, 0),
+        Place("inserter", 17, 0),
+        Place("inserter", 19, 0),
+        transport_belt=1,
+        inserter=1,
+        fast_inserter=2,
         resources=[ResourcePatch("iron-ore", 12, 0, 1, 1)],
         iron_plate=10,
         wood=200,
@@ -523,8 +623,18 @@ def test_a_full_inventory_changes_nothing(game):
         concrete=2,
     )
     game.run_lua("arena.inventory().insert({ name = 'coal', count = 49 })")
+    # Of each of these, there is room for the building but not for what is special about it.
+    game.run_lua("""
+      arena.entity_at(15, 0).get_transport_line(1).insert_at(0.5, { name = "stone" })
+      arena.entity_at(17, 0).held_stack.set_stack({ name = "stone" })
+      arena.entity_at(19, 0).health = 50
+    """)
     fill_inventory(game)
     for action in [
+        Remove(15, 0),
+        Remove(17, 0),
+        Remove(19, 0),
+        Place("fast-inserter", 19, 0, replace=True),
         Remove(5, 0),
         Take(5, 0),
         SetRecipe(0, 0, None),

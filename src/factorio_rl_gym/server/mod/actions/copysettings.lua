@@ -16,6 +16,9 @@ return function(arena, action)
   end
   if machine and target.type == source.type then
     local old, new = target.get_recipe(), source.get_recipe()
+    if new and not target.prototype.crafting_categories[new.category] then
+      return "not compatible"
+    end
     if (old and old.name) ~= (new and new.name) then
       if not items.fit(items.of(target)) then
         return "inventory full"

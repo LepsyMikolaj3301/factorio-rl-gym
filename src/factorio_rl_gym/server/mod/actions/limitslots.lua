@@ -8,5 +8,5 @@ return function(arena, action)
   if not inventory or not inventory.supports_bar() then
     return "has no slot limit"
   end
-  inventory.set_bar(action.slots and math.min(action.slots, #inventory) + 1)
+  inventory.set_bar(action.slots and math.max(0, math.min(action.slots, #inventory)) + 1)
 end

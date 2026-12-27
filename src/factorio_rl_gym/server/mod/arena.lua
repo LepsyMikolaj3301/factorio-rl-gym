@@ -160,8 +160,11 @@ function arena.size_of(prototype, direction)
   return prototype.tile_width, prototype.tile_height
 end
 
--- The agent's entity covering a tile, or nil.
+-- The agent's entity covering a tile of the play area, or nil.
 function arena.entity_at(x, y)
+  if not arena.contains(x, y, 1, 1) then
+    return nil
+  end
   return arena.entities({ { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } })[1]
 end
 

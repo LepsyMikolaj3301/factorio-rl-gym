@@ -12,14 +12,7 @@ return function(arena, action)
   if entity.type ~= "assembling-machine" or prototype.fixed_recipe then
     return "has no choice of recipe"
   end
-  if
-    recipe
-    and not (
-      recipe.enabled
-      and prototype.crafting_categories[recipe.category]
-      and #recipe.ingredients <= prototype.ingredient_count
-    )
-  then
+  if recipe and not (recipe.enabled and prototype.crafting_categories[recipe.category]) then
     return "recipe not available"
   end
   local current = entity.get_recipe()

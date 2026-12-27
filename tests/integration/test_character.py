@@ -329,6 +329,51 @@ def test_what_equipping_replaces_must_fit_in_the_inventory(game):
     assert_rejected(game, Equip("shotgun"), "inventory full")
 
 
+def test_partly_used_ammunition_is_neither_refilled_nor_lost(game):
+    start(game, submachine_gun=1, iron_plate=40, wooden_chest=1, iron_chest=1)
+    do(game, Place(CHEST, 6, 5))  # next to the body
+    game.run_lua("""
+      arena.inventory().insert({ name = "firearm-magazine", count = 150, ammo = 3 })
+      arena.entity_at(6, 5).insert({ name = "firearm-magazine", count = 120, ammo = 4 })
+    """)
+    rounds = """
+      local total = 0
+      local function add(inventory)
+        for slot = 1, #inventory do
+          local stack = inventory[slot]
+          if stack.valid_for_read and stack.type == "ammo" then
+            total = total + (stack.count - 1) * 10 + stack.ammo
+          end
+        end
+      end
+      add(arena.inventory())
+      add(arena.character().get_inventory(defines.inventory.character_ammo))
+      local chest = arena.entity_at(6, 5)
+      if chest then
+        add(chest.get_output_inventory())
+      end
+      return total
+    """
+    assert game.run_lua(rounds) == 1493 + 1194
+    for action in [
+        Equip("submachine-gun"),
+        Equip("firearm-magazine", 7),
+        Equip("firearm-magazine"),
+        Place("iron-chest", 6, 5, replace=True),
+        Equip("firearm-magazine", 30),
+        Equip("firearm-magazine", 0),
+        Equip("firearm-magazine"),
+        Remove(6, 5),
+        Equip("submachine-gun", 0),
+    ]:
+        do(game, action)
+        assert game.run_lua(rounds) == 1493 + 1194, action
+    do(game, Equip("submachine-gun"))
+    do(game, Equip("firearm-magazine", 5))
+    do(game, Craft("firearm-magazine", 10), 700)  # the game adds these to the partly used ones
+    assert game.run_lua(rounds) == 1493 + 1194 + 100
+
+
 def test_crafted_ammunition_can_be_taken_off_for_a_turret(game):
     start(game, submachine_gun=2, iron_plate=100, copper_plate=50, gun_turret=1)
     do(game, Equip("submachine-gun"))

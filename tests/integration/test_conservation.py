@@ -50,6 +50,9 @@ BUILDINGS = {
     "medium-electric-pole": 2,
     "gun-turret": 1,
     "small-lamp": 1,
+    "iron-chest": 1,
+    "storage-tank": 1,
+    "pipe": 1,
 }
 TILES = {"stone-path": "stone-brick", "concrete": "concrete", "landfill": "landfill"}
 ITEMS = {"iron-plate": 300, "speed-module": 3, "iron-ore": 20, "repair-pack": 2}
@@ -158,12 +161,20 @@ return function(arena)
       count("landfill", 1)
     end
   end
+  total.fluid = 0
+  for _, entity in pairs(surface.find_entities_filtered({ name = { "storage-tank", "pipe" } })) do
+    for _, amount in pairs(entity.get_fluid_contents()) do
+      total.fluid = total.fluid + amount
+    end
+  end
   return total
 end
 """
 
-# Leaves no empty slot, so that random play often meets a full inventory.
+# Fills a tank and a pipe that it reaches when it turns. Leaves no empty slot in the inventory.
 FILL = """
+arena.entity_at(3, 8).insert_fluid({ name = "water", amount = 1000 })
+arena.entity_at(6, 8).insert_fluid({ name = "crude-oil", amount = 50 })
 local inventory = arena.inventory()
 inventory.sort_and_merge()
 if arena.character() then
@@ -187,6 +198,9 @@ START = [
     Insert("iron-plate", 20, 3, 2),
     Place("steel-chest", 7, 3),
     Place("iron-chest", 9, 3),
+    Place("iron-chest", 9, 5),
+    Place("storage-tank", 3, 8),
+    Place("pipe", 6, 8),
     Place("inserter", 6, 3, Direction.EAST),
     Insert("iron-plate", 60, 7, 3),
     Place("splitter", 4, 6),
@@ -273,15 +287,18 @@ def play(game: Game, scene: Scene, seed: int, steps: int) -> set[str]:
     game.run_lua(FILL)
     state, _ = game.step(None, 0)
     packs = state.custom.pop("repair-pack")
+    fluid = state.custom.pop("fluid")
     totals = state.custom
     succeeded = set()
     for _ in range(steps):
         action = random_action(rng, state)
         after, rejected = game.step(action, 0)
         packs_after = after.custom.pop("repair-pack", 0)
+        fluid_after = after.custom.pop("fluid")
         assert after.custom == pytest.approx(totals), (seed, action, rejected)
         if rejected:
             assert (after.inventory, after.entities) == (state.inventory, state.entities), action
+            assert fluid_after == pytest.approx(fluid), action
         else:
             succeeded.add(type(action).__name__)
         if rejected or not isinstance(action, Repair):
@@ -289,6 +306,7 @@ def play(game: Game, scene: Scene, seed: int, steps: int) -> set[str]:
         packs = packs_after
         state, _ = game.step(None, 7)
         state.custom.pop("repair-pack", 0)
+        fluid = state.custom.pop("fluid")
         assert state.custom == pytest.approx(totals), (seed, action, "while the game ran")
     return succeeded
 
@@ -298,7 +316,7 @@ BODY_ACTIONS = {"Craft", "Drive", "EnterVehicle", "Equip", "LeaveVehicle", "Shoo
 
 def test_random_play_conserves_items(live_server):
     game = Game(live_server.connect())
-    succeeded = play(game, SCENE, seed=1, steps=300)
+    succeeded = play(game, SCENE, seed=2, steps=300)
     built_in = {cls.__name__ for cls in Action.__subclasses__() if cls.lua is None}
     assert succeeded == built_in - BODY_ACTIONS
     game.close()
@@ -306,7 +324,7 @@ def test_random_play_conserves_items(live_server):
 
 def test_random_play_with_a_body_conserves_items(live_server):
     game = Game(live_server.connect())
-    scene = replace(SCENE, character=(3, 9), inventory={**SCENE.inventory, **EQUIPMENT})
-    succeeded = play(game, scene, seed=1, steps=300)
+    scene = replace(SCENE, character=(2, 9), inventory={**SCENE.inventory, **EQUIPMENT})
+    succeeded = play(game, scene, seed=2, steps=300)
     assert {"Craft", "Equip", "Insert", "Take", "Remove", "Place", "Mine"} <= succeeded
     game.close()

@@ -223,7 +223,7 @@ They can use all of Factorio's API except `script`, and these functions:
 | `arena.character()` | the agent's [body](#a-character), or `nil` without one or after its death |
 | `arena.in_reach(x, y)` | whether the body reaches a tile; without a body, always `true` |
 | `arena.contains(x, y, width, height)` | whether a rectangle of tiles is inside the play area |
-| `arena.entity_at(x, y)` | the agent's entity on a tile, or `nil` |
+| `arena.entity_at(x, y)` | the agent's entity on a tile of the play area, or `nil` |
 | `arena.tick()` | game ticks since the reset |
 | `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks |
 | `arena.on(defines.events.…, handler)` | calls `handler(event)` on every such [event](https://lua-api.factorio.com/2.0.73/events.html) |
@@ -395,8 +395,11 @@ they reach the whole arena, and they take no game time. `x, y` is any tile of an
   a part. Unknown names raise `GameError`.
 - **Items are never created or lost**, also when the inventory is full: whatever would not fit is
   rejected. The check is on the safe side, so with an almost full inventory `replace` and `SetRecipe`
-  can be rejected although the items would just have fitted. As in the game, fluids and fuel that is
-  already burning are lost.
+  can be rejected although the items would just have fitted.
+- Some rules of the game remain. Stopping a machine in the middle of a craft returns its ingredients
+  as new, even if they were partly used magazines or damaged buildings. Fluids, fuel that is already
+  burning and finished rocket parts are lost with their machine. A stack on the ground shrinks to one
+  item when a belt is placed on it.
 - `Mine` is instant, so limit `count` to keep it from being better than machines. What it mines does
   not appear in `state.produced`.
 

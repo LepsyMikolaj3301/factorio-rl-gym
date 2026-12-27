@@ -39,8 +39,9 @@ function items.move(stack, limit, target)
   moving.transfer_stack(stack, math.min(limit, stack.count))
   local count = moving.count
   local property, full = wear(moving)
-  if property and moving[property] < full then
-    -- Two partly used items can merge into one, so the number `insert` returns is not reliable.
+  if property then
+    -- Merging can turn two partly used items into one, or a full slot into a new one, so the number
+    -- that `insert` returns is not reliable.
     local function total()
       local sum = 0
       local function add(other)
@@ -123,6 +124,9 @@ end
 -- All items that come out of `entity` when it is removed, itself included.
 function items.of(entity)
   local list = items.products(entity.prototype)
+  for _, item in pairs(list) do
+    item.health = entity.get_health_ratio() -- damaged items need a slot of their own
+  end
   local function add(stack)
     list[#list + 1] = {
       name = stack.name,
