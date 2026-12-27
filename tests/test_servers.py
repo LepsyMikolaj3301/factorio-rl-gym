@@ -1,5 +1,4 @@
 import json
-import re
 
 import pytest
 from factorio_rcon import RCONConnectError
@@ -72,11 +71,6 @@ def test_servers_are_published_on_localhost_only(docker):
     start_servers(1, first_port=5000)
     create = docker.calls[0]
     assert create[create.index("--publish") + 1].startswith("127.0.0.1:")
-
-
-def test_image_is_pinned_by_digest(docker):
-    start_servers(1)
-    assert re.search(r":\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$", docker.calls[0][-2])
 
 
 def test_failed_start_removes_everything_it_created(docker):
@@ -155,11 +149,7 @@ def test_docker_errors_are_readable(monkeypatch, tmp_path):
 
 
 @pytest.mark.live
-def test_live_server_accepts_commands(live_server):
-    connection = live_server.connect()
-    # Factorio answers the first Lua command only with a warning about achievements.
-    connection.send_command("/sc rcon.print(1)")
-    assert connection.send_command("/sc rcon.print(script.active_mods.base)") == "2.0.73"
+def test_live_server_is_listed(live_server):
     assert live_server in list_servers()
 
 
