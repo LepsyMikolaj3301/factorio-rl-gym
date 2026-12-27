@@ -158,13 +158,14 @@ With Stable-Baselines3, record only one of the environments or give each its own
 
 - The picture is a map drawn from colored rectangles, not a screenshot, which a server cannot take.
   It shows the whole arena, whatever the task's `view` contains. Arrows show where belts, inserters
-  and drills move things; they are left out in arenas larger than 128x128.
+  and drills move things, and which way other buildings with a direction face. They are left out in
+  arenas larger than 128x128.
 - Most colors are those of the game's own map: ore, water, belts, and red for enemies. Furnaces are
   orange, chests brown, inserters green, drills turquoise, labs purple and power poles white.
   Other buildings may share a color, and the contents of buildings are not shown.
 - Rendering costs nothing until you call `render()`, and it does not change the game. A picture takes
-  about 10 ms in a small world and 0.5 s for a 256x256 arena with 40,000 ore tiles and belts. Every
-  game draws one, also when only the first is saved.
+  a few ms in a small world. In a 256x256 arena, 40,000 ore tiles take about 0.15 s and 40,000 belts
+  about 1.7 s. Every game draws one, also when only the first is saved.
 
 ## Training speed
 
