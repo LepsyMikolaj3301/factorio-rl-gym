@@ -56,6 +56,44 @@ def make_env(port=27000):
 ticks, and the same seed and actions always give the same episode. A task can also end episodes
 (`terminated`) and mask actions (`action_mask`).
 
+### Seeing the map
+
+A task can ask for the map as a grid by declaring a `view`:
+
+```python
+from factorio_rl_gym import View
+
+
+class SeeTheFurnace(KeepFurnaceBurning):
+    view = View(map=["iron-ore", "water", "stone-furnace", "small-biter"], entities=False)
+    observation_space = gymnasium.spaces.Box(0, 4, (8, 8), np.uint8)
+
+    def observe(self, state):
+        return state.map
+
+    def reward(self, before, after, rejected):
+        return float((after.map == 3).any())
+```
+
+`state.map` is a read-only NumPy array of shape `(size, size)`, indexed `[y, x]`. A tile is 0 if
+nothing listed is on it, 1 for the first name in the list, 2 for the second, and so on. Names are
+Factorio's internal names of entities (buildings, enemies, ore, trees) or tiles (water), up to 255.
+An unknown name fails at reset.
+
+- A tile holds one value. Where several listed things overlap, the one listed last is shown, so put
+  ore and water before what stands on them.
+- An entity fills its rectangle of tiles, turned with its direction. Units such as biters fill the
+  tile they stand on. Vehicles and diagonal or curved rails are approximate. Parts outside the arena
+  are cut off.
+- `entities=False` leaves out `state.entities`, and using it then raises an error. The list
+  describes every building with its contents, which is slow in large worlds: with 900 chests on a
+  64x64 arena a step without game ticks takes about 36 ms with the list and 4 ms with only the map.
+- The map takes longer the more entities and tiles it shows. 4096 tiles of ore add about 10 ms.
+
+With `Game`, pass the view to `game.reset(scene, view)`. It applies until the next reset.
+
+### Running in parallel
+
 Several environments run in parallel with one server each:
 
 ```python

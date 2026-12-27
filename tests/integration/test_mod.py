@@ -12,6 +12,7 @@ from factorio_rl_gym.game import (
     ResourcePatch,
     Scene,
     Take,
+    View,
 )
 
 pytestmark = pytest.mark.live
@@ -37,6 +38,25 @@ def game(live_server):
     game.reset(SCENE)
     yield game
     game.close()
+
+
+@pytest.fixture
+def console(live_server):
+    """Runs Lua for what a scene cannot create. ``surface`` is the arena."""
+    connection = live_server.connect()
+    connection.send_command("/sc rcon.print(1)")  # the first use only prints a warning
+
+    def run(lua):
+        error = connection.send_command(f"/sc local surface = game.surfaces['rl-gym'] {lua}")
+        assert not error
+
+    yield run
+    run("""
+        for _, tile in pairs(surface.find_tiles_filtered({name = "water"})) do
+          surface.set_tiles({{name = "lab-dark-1", position = tile.position}})
+        end
+    """)
+    connection.close()
 
 
 def test_reset_restores_the_scene(game):
@@ -166,6 +186,75 @@ def test_mistakes_in_requests_raise(game):
         game.step(Place("no-such-thing", 0, 0), 0)
     with pytest.raises(GameError, match="no-such-item"):
         game.reset(Scene(size=8, inventory={"no-such-item": 1}))
+    with pytest.raises(GameError, match="unknown entity or tile: no-such-name"):
+        game.reset(SCENE, View(map=["iron-ore", "no-such-name"]))
+
+
+def test_map_shows_entities_ore_water_and_enemies(game, console):
+    names = ["iron-ore", "water", "stone-wall", "boiler", DRILL, "small-biter", "logistic-robot"]
+    scene = Scene(
+        size=12,
+        resources=[ResourcePatch("iron-ore", 0, 0, 3, 3), ResourcePatch("iron-ore", 11, 11, 2, 1)],
+        inventory={DRILL: 1, "boiler": 2, "stone-wall": 1, "wooden-chest": 1},
+    )
+    game.reset(scene, View(map=names, entities=False))
+    console("""
+        for x = 8, 9 do
+          surface.set_tiles({{name = "water", position = {x, 0}}})
+        end
+        for _, position in pairs({{5.9, 9.1}, {-0.1, 5.5}, {12.1, 6.5}}) do
+          surface.create_entity({name = "small-biter", position = position, force = "enemy"})
+        end
+        surface.create_entity({name = "logistic-robot", position = {7.9, 9.9}, force = "player"})
+    """)
+    for action in [
+        Place(DRILL, 2, 2),
+        Place("boiler", 4, 0),
+        Place("boiler", 5, 3, Direction.EAST),
+        Place("stone-wall", 0, 11),
+        Place("wooden-chest", 11, 0),  # not in the view
+    ]:
+        assert game.step(action, 0)[1] is None
+    picture = """
+        111.444.22..
+        111.444.....
+        1155........
+        ..55.44.....
+        .....44.....
+        .....44.....
+        ............
+        ............
+        ............
+        .....6.7....
+        ............
+        3..........1
+    """
+    state, _ = game.step(None, 0)
+    expected = picture.replace(".", "0").split()
+    assert ["".join(map(str, row)) for row in state.map] == expected
+    with pytest.raises(GameError, match="not requested"):
+        len(state.entities)
+
+
+def test_map_keeps_an_entity_that_is_partly_outside(game, console):
+    game.reset(Scene(size=4), View(map=["biter-spawner"]))
+    console('surface.create_entity({name = "biter-spawner", position = {-0.5, 4.5}})')
+    state, _ = game.step(None, 0)
+    assert state.map.tolist() == [[0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]]
+    assert state.entities == []
+
+
+def test_the_last_name_wins_a_shared_tile(game):
+    for names, value in [(["iron-ore", DRILL], 2), ([DRILL, "iron-ore"], 2)]:
+        game.reset(SCENE, View(map=names))
+        state, _ = game.step(Place(DRILL, 3, 3), 0)
+        assert state.map[3, 3] == value
+
+
+def test_a_view_lasts_until_the_next_reset(game):
+    assert game.reset(SCENE, View(map=["iron-ore"])).map.sum() == 36
+    assert game.step(None, 1)[0].map.sum() == 36
+    assert game.reset(SCENE).map is None
 
 
 def test_reset_recovers_from_an_interrupted_step(game, live_server):

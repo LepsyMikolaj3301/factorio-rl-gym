@@ -22,7 +22,9 @@ local IDLE_SPEED = 60
 local operations = {}
 
 function operations.reset(request)
+  arena.check_view(request.view)
   arena.reset(request.scene)
+  storage.view = request.view
   storage.ready_at = game.tick
   game.ticks_to_run = 0 -- a client may have disconnected in the middle of a step
   game.tick_paused = true

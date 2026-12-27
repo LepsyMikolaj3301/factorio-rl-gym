@@ -4,21 +4,25 @@ import re
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
+
+from factorio_rl_gym import FactorioEnv, Game
 
 pytestmark = pytest.mark.live
 
 
-def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
+def readme_example(marker: str) -> str:
     readme = Path(__file__).parents[2] / "README.md"
-    [example] = [
-        block
-        for block in re.findall(r"```python\n(.*?)```", readme.read_text(), re.DOTALL)
-        if "(Task)" in block
-    ]
+    blocks = re.findall(r"```python\n(.*?)```", readme.read_text(), re.DOTALL)
+    [example] = [block for block in blocks if marker in block]
+    return example
+
+
+def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
     namespace: dict[str, Any] = {}
-    exec(example, namespace)
+    exec(readme_example("(Task)"), namespace)
     env = namespace["make_env"](live_server.port)
     check_env(env.unwrapped, skip_render_check=True)
 
@@ -32,4 +36,17 @@ def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server
     rewards = [step[1] for step in first[1]]
     assert rewards[:3] == [-1, 0, 1]
     assert [step[3] for step in first[1]] == [False] * 199 + [True]
+    env.close()
+
+
+def test_the_readme_map_task_shows_the_furnace(live_server):
+    namespace: dict[str, Any] = {}
+    exec(readme_example("(Task)"), namespace)
+    exec(readme_example("View("), namespace)
+    env = FactorioEnv(Game(live_server.connect()), namespace["SeeTheFurnace"]())
+    check_env(env, skip_render_check=True)
+    env.reset(seed=3)
+    observation, reward, *_ = env.step(1)
+    assert reward == 1
+    assert np.argwhere(observation).tolist() == [[3, 3], [3, 4], [4, 3], [4, 4]]
     env.close()

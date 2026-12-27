@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from factorio_rl_gym import FactorioEnv, Game, Task
-from factorio_rl_gym.game import Insert, Place, Scene
+from factorio_rl_gym.game import Insert, Place, Scene, View
 
 pytestmark = pytest.mark.live
 
@@ -15,6 +15,7 @@ pytestmark = pytest.mark.live
 class LightFurnace(Task[Any, Any]):
     """Place a furnace, then fuel it. Observes how many of the two are done."""
 
+    view = View(map=["stone-furnace"])
     observation_space = gymnasium.spaces.Discrete(3)
     action_space = gymnasium.spaces.Discrete(3)
 
@@ -22,7 +23,7 @@ class LightFurnace(Task[Any, Any]):
         return Scene(size=8, inventory={"stone-furnace": 1, "coal": 1})
 
     def observe(self, state):
-        return len(state.entities) + sum(bool(entity.fuel) for entity in state.entities)
+        return int(state.map.any()) + sum(bool(entity.fuel) for entity in state.entities)
 
     def decode(self, choice):
         return [None, Place("stone-furnace", 3, 3), Insert("coal", 1, 3, 3)][choice]

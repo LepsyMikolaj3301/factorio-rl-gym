@@ -5,7 +5,7 @@ import gymnasium
 import pytest
 
 from factorio_rl_gym.env import FactorioEnv, Task
-from factorio_rl_gym.game import Remove, Scene, State
+from factorio_rl_gym.game import Remove, Scene, State, View
 
 
 class FakeGame:
@@ -15,8 +15,9 @@ class FakeGame:
         self.actions = []
         self.closed = False
 
-    def reset(self, scene):
+    def reset(self, scene, view):
         self.scene = scene
+        self.view = view
         self.state = State(tick=0, inventory={}, entities=[], produced={})
         return self.state
 
@@ -75,6 +76,12 @@ def test_seed_decides_the_scene(env, game):
     assert game.scene != first
     env.reset(seed=1)
     assert game.scene == first
+
+
+def test_reset_asks_for_the_view_of_the_task(env, game):
+    env.task.view = View(map=["coal"], entities=False)
+    env.reset()
+    assert game.view == env.task.view
 
 
 def test_step_needs_reset(env):
