@@ -118,6 +118,38 @@ An unknown name fails at reset.
 
 With `Game`, pass the view to `game.reset(scene, view)`. It applies until the next reset.
 
+## Using Factorio mods
+
+Put the mods in a folder, unpacked or as the `.zip` files from the
+[mod portal](https://mods.factorio.com), and pass the folder:
+
+```python
+envs = make_vec(MyTask, num_envs=4, mods="./my-mods")
+```
+
+`find_num_envs`, `start_servers` and `start_owned_servers` take the same `mods`, and the command line
+has `factorio-rl-gym start --mods ./my-mods`. Tasks use the names of a mod's items, entities and
+tiles like any other. All servers read the same folder and never change it.
+
+- **What is loaded:** every mod in the folder. If it has a `mod-list.json`, like Factorio's own mods
+  folder, mods switched off there stay off. Settings in a `mod-settings.dat` are used.
+- **Space Age**, Quality and Elevated Rails are off unless that `mod-list.json` switches them on. A mod
+  that needs one of them does not start without it. Playing with them on is untested.
+- **Errors:** a broken mod, a missing dependency or a mod for another Factorio version raises a
+  `ServerError` with Factorio's message. Mods must support Factorio 2.0, and dependencies are not
+  downloaded. Factorio skips folders and `.zip` files it does not recognize as mods; their names are
+  then unknown.
+- **Files:** other users of the machine must be able to read the folder, because the server runs as
+  its own user. Symbolic links inside the folder that lead outside it do not work.
+- **Scripts of mods** are not told when an agent places an entity, so buildings that a mod controls by
+  script may do nothing. What a mod remembers is not cleared by `reset`, so its episodes may depend on
+  earlier ones.
+- Every server loads the mods itself, so large ones make starting slower and take memory once per
+  server. All servers must be ready within two minutes; only `start_servers` and
+  `start_owned_servers` can wait longer, with `ready_timeout`.
+
+Only small mods made for the tests have been tried, not mods from the portal.
+
 ## Training speed
 
 `envs.timings` (`envs.unwrapped.timings` if you added a wrapper) shows where the time of the last

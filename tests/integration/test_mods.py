@@ -1,0 +1,113 @@
+"""Servers load a user's folder of Factorio mods. The mods here are written by the tests."""
+
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import gymnasium
+import numpy as np
+import pytest
+
+from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym.game import Insert, Place, Scene, View
+from factorio_rl_gym.servers import ServerError, start_owned_servers, start_servers
+
+pytestmark = pytest.mark.live
+
+BOX = """
+if settings.startup["with-box"].value then
+  local box = table.deepcopy(data.raw.container["wooden-chest"])
+  local item = table.deepcopy(data.raw.item["wooden-chest"])
+  box.name, item.name, item.place_result = "test-box", "test-box", "test-box"
+  data:extend({ box, item })
+end
+"""
+BOX_SETTING = """data:extend({{
+  type = "bool-setting", name = "with-box", setting_type = "startup", default_value = false
+}})"""
+#: What Factorio 2.0.73 writes for this setting, but with the value true.
+SETTINGS_FILE = (
+    b"\x02\x00\x00\x00\x49\x00\x01\x00\x00\x05\x00\x03\x00\x00\x00"
+    b"\x00\x07startup\x05\x00\x01\x00\x00\x00"
+    b"\x00\x08with-box\x05\x00\x01\x00\x00\x00\x00\x05value\x01\x00\x01"
+    b"\x00\x0eruntime-global\x05\x00\x00\x00\x00\x00"
+    b"\x00\x10runtime-per-user\x05\x00\x00\x00\x00\x00"
+)
+GEM = """
+local gem = table.deepcopy(data.raw.item["coal"])
+gem.name = "test-gem"
+data:extend({ gem })
+"""
+
+
+def write_mod(folder, name, **files):
+    mod = folder / name
+    mod.mkdir(parents=True)
+    info = {"name": name, "version": "1.0.0", "title": name, "author": "test"}
+    (mod / "info.json").write_text(json.dumps({**info, "factorio_version": "2.0"}))
+    for file, lua in files.items():
+        (mod / f"{file}.lua").write_text(lua)
+    return mod
+
+
+class FillBox(Task[Any, Any]):
+    """Put an item of one mod into a box of another."""
+
+    view = View(map=["test-box"])
+    observation_space = gymnasium.spaces.Box(0, 1, (2,), np.int64)
+    action_space = gymnasium.spaces.Discrete(2)
+
+    def scene(self, rng):
+        return Scene(size=4, inventory={"test-box": 1, "test-gem": 1})
+
+    def observe(self, state):
+        gems = sum(entity.items.get("test-gem", 0) for entity in state.entities)
+        return np.array([state.map[2, 1], gems])
+
+    def decode(self, choice):
+        return [Place("test-box", 1, 2), Insert("test-gem", 1, 1, 2)][choice]
+
+    def reward(self, before, after, rejected):
+        return 0.0
+
+
+def test_the_readme_example_plays_with_a_folder_of_mods(tmp_path, monkeypatch):
+    folder = tmp_path / "my mods, v1:2"
+    counter = "script.on_event(defines.events.on_tick, function() storage.ticks = game.tick end)"
+    write_mod(folder, "box", settings=BOX_SETTING, data=BOX, control=counter)
+    (folder / "mod-settings.dat").write_bytes(SETTINGS_FILE)
+    write_mod(folder, "gem", data=GEM)
+    shutil.make_archive(str(folder / "gem_1.0.0"), "zip", folder, "gem")
+    shutil.rmtree(folder / "gem")
+    write_mod(folder, "switched-off", data="error('this mod is disabled')")
+    disabled = {"name": "switched-off", "enabled": False}
+    (folder / "mod-list.json").write_text(json.dumps({"mods": [disabled]}))
+
+    monkeypatch.chdir(tmp_path)
+    Path("my-mods").symlink_to(folder)
+    readme = (Path(__file__).parents[2] / "README.md").read_text()
+    [example] = re.findall(r"```python\n(envs = make_vec\(.*?mods=.*?)```", readme, re.S)
+    namespace: dict[str, Any] = {"make_vec": make_vec, "MyTask": FillBox}
+    exec(example, namespace)
+    envs = namespace["envs"]
+    envs.reset()
+    for choice, seen, tick in [(0, [1, 0], 60), (1, [1, 1], 120)]:
+        observations, *_, infos = envs.step([choice] * 4)
+        assert observations.tolist() == [seen] * 4
+        assert infos["tick"].tolist() == [tick] * 4
+    envs.close()
+
+
+def test_a_broken_mod_shows_its_error(tmp_path):
+    write_mod(tmp_path / "mods", "broken", control="error('my mistake')")
+    with pytest.raises(ServerError, match=r"exited:\n.*__broken__/control.lua:1: my mistake"):
+        start_owned_servers(1, mods=tmp_path / "mods")
+
+
+def test_a_link_that_leads_outside_the_folder_is_an_error(tmp_path):
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "mods" / "linked").symlink_to(write_mod(tmp_path, "elsewhere"))
+    with pytest.raises(ServerError, match=r"mods/linked.*No such file"):
+        start_servers(1, first_port=27901, mods=tmp_path / "mods")

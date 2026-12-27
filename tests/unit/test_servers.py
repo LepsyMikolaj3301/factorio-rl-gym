@@ -87,6 +87,28 @@ def test_servers_are_published_on_localhost_only(docker):
     assert create[create.index("--publish") + 1].startswith("127.0.0.1:")
 
 
+def test_the_mods_folder_is_mounted_by_its_absolute_path(docker, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "mods").mkdir()
+    for mods in ("mods", "~/mods", tmp_path / "mods"):
+        start_servers(1, mods=mods)
+        [create] = [call for call in docker.calls if call[0] == "create"]
+        mount = create[create.index("--mount") + 1]
+        assert mount == f'type=bind,"source={tmp_path}/mods",target=/rl-gym-mods,readonly'
+        docker.calls.clear()
+
+
+@pytest.mark.parametrize("start", [start_servers, start_owned_servers])
+def test_a_wrong_mods_folder_starts_nothing(docker, tmp_path, start):
+    with pytest.raises(ValueError, match=r"not found: .*/missing"):
+        start(1, mods=tmp_path / "missing")
+    (tmp_path / "info.json").touch()
+    with pytest.raises(ValueError, match="itself a mod"):
+        start(1, mods=tmp_path)
+    assert docker.calls == []
+
+
 def test_failed_start_removes_everything_it_created(docker):
     docker.fail_start_of = "factorio-rl-gym-5001"
     with pytest.raises(ServerError, match="already allocated"):
