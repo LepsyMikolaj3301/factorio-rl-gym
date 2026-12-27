@@ -220,6 +220,8 @@ They can use all of Factorio's API except `script`, and these functions:
 |---|---|
 | `arena.surface()`, `arena.force()` | the surface with the play area, and the agent's force |
 | `arena.inventory()` | the agent's items |
+| `arena.character()` | the agent's [body](#a-character), or `nil` without one or after its death |
+| `arena.in_reach(x, y)` | whether the body reaches a tile; without a body, always `true` |
 | `arena.contains(x, y, width, height)` | whether a rectangle of tiles is inside the play area |
 | `arena.entity_at(x, y)` | the agent's entity on a tile, or `nil` |
 | `arena.tick()` | game ticks since the reset |
@@ -369,8 +371,8 @@ state, rejected = game.step(Insert("coal", 5, x=3, y=5), ticks=600)
 print(state.produced)  # {'iron-ore': 2, 'iron-plate': 1}
 ```
 
-The built-in actions are in `factorio_rl_gym.game`. They need no character in the world, have no
-reach and take no game time. `x, y` is any tile of an entity.
+The built-in actions are in `factorio_rl_gym.game`. Unless the scene has [a character](#a-character),
+they reach the whole arena, and they take no game time. `x, y` is any tile of an entity.
 
 | Action | What it does | Rejected, for example |
 |---|---|---|
@@ -399,6 +401,49 @@ reach and take no game time. `x, y` is any tile of an entity.
   not appear in `state.produced`.
 
 For anything else, write [actions of your own](#your-own-lua).
+
+### A character
+
+With `Scene(character=(x, y))` the agent gets a body, which starts on that tile. It walks into
+things, enemies attack it, and it reaches only what is near:
+
+```python
+from factorio_rl_gym.game import Craft, Equip, Shoot, Walk
+
+inventory = {"iron-plate": 20, "submachine-gun": 1, "firearm-magazine": 10}
+state = game.reset(Scene(size=32, character=(4, 4), inventory=inventory))
+game.step(Equip("submachine-gun"), ticks=0)
+game.step(Equip("firearm-magazine"), ticks=0)
+game.step(Craft("iron-gear-wheel", 2), ticks=0)
+state, rejected = game.step(Walk(Direction.EAST), ticks=60)
+print(state.character)  # x=13.4…, health=250, equipment={'submachine-gun': 1, …}
+print(state.inventory)  # {'iron-plate': 16, 'iron-gear-wheel': 1}: the second is not done yet
+game.step(Shoot(20, 4), ticks=60)  # no enemy in range, so this only waits
+```
+
+| Action | What it does | Rejected, for example |
+|---|---|---|
+| `Walk(direction)` | walks in one of 8 directions, 9 tiles per second | `in a vehicle` |
+| `Craft(recipe, count)` | makes items by hand, with the parts they need; takes game time, also during later steps | `not in inventory`, `cannot be made by hand` |
+| `Equip(item, count)` | puts on a gun, ammunition or armour; what was there goes to the inventory | `no gun`, `does not fit the gun` |
+| `Shoot(x, y)` | shoots at the enemy in range that is nearest to `x, y`, also from a vehicle | `no ammunition` |
+| `EnterVehicle(x, y)`, `LeaveVehicle()` | gets into a car or tank at most 3 tiles away, or stops it and gets out | `too far away`, `not in a vehicle` |
+| `Drive(pedal, steer)` | `"accelerating"`, `"braking"`, `"reversing"` or `"nothing"`, and `"left"`, `"straight"` or `"right"`; the vehicle needs fuel | `not in a vehicle` |
+
+- **One step at a time.** Walking, shooting and driving end with the step. A step has one action, so
+  the character cannot walk and shoot in the same step.
+- **Reach.** All other built-in actions are rejected with `too far away` if the middle of the tile
+  `x, y` is more than 10 tiles from the character, and `Mine` from 2.7. For `Place` this is the
+  top-left tile. Your own actions can check `arena.in_reach(x, y)`.
+- **Inventory.** The character carries 80 slots, not 200, and more with some armour. What it has
+  equipped is in `state.character.equipment` and not in `state.inventory`.
+- **Death.** `state.character` is then `None`, the inventory is empty and every action is rejected
+  with `dead`. The items stay in the corpse, and nobody comes back to life. End the episode with
+  `terminated`: `return state.character is None`.
+- **The edge of the arena** stops the character and the vehicle it drives.
+- `View(map=["character"])` shows it on the map, except inside a vehicle.
+- `state.produced` does not count what is made by hand.
+- A character adds about 0.01 ms per tick, so about 0.6 ms to a step of 60 ticks.
 
 ## Development
 
