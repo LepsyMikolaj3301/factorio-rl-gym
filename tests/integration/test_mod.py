@@ -40,25 +40,6 @@ def game(live_server):
     game.close()
 
 
-@pytest.fixture
-def console(live_server):
-    """Runs Lua for what a scene cannot create. ``surface`` is the arena."""
-    connection = live_server.connect()
-    connection.send_command("/sc rcon.print(1)")  # the first use only prints a warning
-
-    def run(lua):
-        error = connection.send_command(f"/sc local surface = game.surfaces['rl-gym'] {lua}")
-        assert not error
-
-    yield run
-    run("""
-        for _, tile in pairs(surface.find_tiles_filtered({name = "water"})) do
-          surface.set_tiles({{name = "lab-dark-1", position = tile.position}})
-        end
-    """)
-    connection.close()
-
-
 def test_reset_restores_the_scene(game):
     for action in SMELTER:
         game.step(action, 60)
@@ -157,13 +138,10 @@ def test_entities_the_game_would_move_are_rejected(game):
     assert game.step(Place("straight-rail", 12, 12), 0)[1] is None
 
 
-def test_everything_is_unlocked_without_research_bonuses(game, live_server):
-    connection = live_server.connect()
-    connection.send_command("/sc rcon.print(1)")
-    force = "game.forces.player"
+def test_everything_is_unlocked_without_research_bonuses(game):
+    force = "arena.force()"
     query = f"{force}.mining_drill_productivity_bonus, {force}.recipes['rocket-silo'].enabled"
-    assert connection.send_command(f"/sc rcon.print(serpent.line{{{query}}})") == "{0, true}"
-    connection.close()
+    assert game.run_lua(f"return {{{query}}}") == [0, True]
 
 
 def test_take_from_a_chest(game):
@@ -190,7 +168,7 @@ def test_mistakes_in_requests_raise(game):
         game.reset(SCENE, View(map=["iron-ore", "no-such-name"]))
 
 
-def test_map_shows_entities_ore_water_and_enemies(game, console):
+def test_map_shows_entities_ore_water_and_enemies(game):
     names = ["iron-ore", "water", "stone-wall", "boiler", DRILL, "small-biter", "logistic-robot"]
     scene = Scene(
         size=12,
@@ -198,7 +176,8 @@ def test_map_shows_entities_ore_water_and_enemies(game, console):
         inventory={DRILL: 1, "boiler": 2, "stone-wall": 1, "wooden-chest": 1},
     )
     game.reset(scene, View(map=names, entities=False))
-    console("""
+    game.run_lua("""
+        local surface = arena.surface()
         for x = 8, 9 do
           surface.set_tiles({{name = "water", position = {x, 0}}})
         end
@@ -236,9 +215,9 @@ def test_map_shows_entities_ore_water_and_enemies(game, console):
         len(state.entities)
 
 
-def test_map_keeps_an_entity_that_is_partly_outside(game, console):
+def test_map_keeps_an_entity_that_is_partly_outside(game):
     game.reset(Scene(size=4), View(map=["biter-spawner"]))
-    console('surface.create_entity({name = "biter-spawner", position = {-0.5, 4.5}})')
+    game.run_lua('arena.surface().create_entity({name = "biter-spawner", position = {-0.5, 4.5}})')
     state, _ = game.step(None, 0)
     assert state.map.tolist() == [[0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 0, 0], [1, 1, 0, 0]]
     assert state.entities == []

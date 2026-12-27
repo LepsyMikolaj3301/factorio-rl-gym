@@ -97,6 +97,38 @@ def test_handlers_run_at_the_same_ticks_in_every_episode_and_end_with_it(game):
     assert game.step(None, 20)[0].custom == {}
 
 
+def test_reset_undoes_what_custom_lua_changed(game):
+    world = """
+      local surface, enemy = arena.surface(), game.forces.enemy
+      return {
+        surface.count_tiles_filtered({ name = "water" }),
+        #surface.find_entities(),
+        enemy.get_evolution_factor(surface),
+        enemy.get_ammo_damage_modifier("melee"),
+        enemy.get_kill_count_statistics(surface).get_input_count("stone-wall"),
+        surface.get_tile(-40, 3).name,
+        storage.mine or 0,
+      }
+    """
+    clean = [0, 0, 0, 0, 0, "lab-dark-2", 0]
+    assert game.run_lua(world) == clean
+    game.run_lua("""
+      local surface, enemy = arena.surface(), game.forces.enemy
+      surface.set_tiles({
+        { name = "water", position = { 1, 1 } }, { name = "landfill", position = { -40, 3 } },
+      })
+      surface.create_entity({ name = "biter-spawner", position = { 30, 30 }, force = "enemy" })
+      surface.spill_item_stack({ position = { 5, 5 }, stack = { name = "coal", count = 1 } })
+      enemy.set_evolution_factor(0.5, surface)
+      enemy.set_ammo_damage_modifier("melee", 2)
+      enemy.get_kill_count_statistics(surface).on_flow("stone-wall", 3)
+      storage.mine = 1
+    """)
+    assert game.run_lua(world) == [1, 2, 0.5, 2, 3, "landfill", 1]
+    game.reset(Scene(size=8))
+    assert game.run_lua(world) == clean
+
+
 @pytest.mark.parametrize(
     ("lua", "message"),
     [
