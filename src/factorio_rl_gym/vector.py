@@ -33,6 +33,7 @@ class Timings:
     ``model_ms`` is the median time between a step returning and the next one being sent, so it
     includes everything the training loop does. ``games_ms`` is the median time inside a step.
     ``steps_per_second`` counts the steps of all environments and all time except explicit resets.
+    It also counts the step that only starts a new episode, one per episode.
     """
 
     model_ms: float
@@ -66,19 +67,25 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
         except BaseException:
             stop_owned_servers(servers)
             raise
-        self._returned_at = time.perf_counter()
+        self._sent_at = self._returned_at = time.perf_counter()
 
     def reset(self, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
-        result = super().reset(**kwargs)
+        with _readable_process_errors():
+            result = super().reset(**kwargs)
         self._returned_at = time.perf_counter()
         return result
 
-    def step(self, actions: Any) -> tuple[Any, Any, Any, Any, dict[str, Any]]:
-        sent_at = time.perf_counter()
-        result = super().step(actions)
-        self._model_times.append(sent_at - self._returned_at)
+    def step_async(self, actions: Any) -> None:
+        self._sent_at = time.perf_counter()
+        with _readable_process_errors():
+            super().step_async(actions)
+
+    def step_wait(self, timeout: float | None = None) -> tuple[Any, Any, Any, Any, dict[str, Any]]:
+        with _readable_process_errors():
+            result = super().step_wait(timeout)
+        self._model_times.append(self._sent_at - self._returned_at)
         self._returned_at = time.perf_counter()
-        self._games_times.append(self._returned_at - sent_at)
+        self._games_times.append(self._returned_at - self._sent_at)
         return result
 
     @property

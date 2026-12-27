@@ -112,6 +112,16 @@ def test_a_failing_environment_raises_its_error_and_can_be_closed(stopped):
     assert len(stopped) == 1
 
 
+def test_a_process_that_dies_is_a_readable_error_and_can_be_closed(stopped):
+    envs = make_vec(TASK, num_envs=2)
+    envs.reset()
+    with pytest.raises(ServerError, match="ended unexpectedly"):
+        envs.step([0, 2])
+    with pytest.raises(ServerError, match="ended unexpectedly"):
+        make_vec(TASK, num_envs=1).reset(options={"die": True})
+    envs.close()
+
+
 def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(vector, "time", clock)
@@ -129,7 +139,8 @@ def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     envs.reset()
     for thinking in (0.001, 0.001, 0.986):  # the last one is a training update
         clock.now += thinking
-        envs.step([0, 0])
+        envs.step_async([0, 0])
+        envs.step_wait()
     envs.close()
     assert envs.timings.model_ms == pytest.approx(1)
     assert envs.timings.games_ms == pytest.approx(4)
