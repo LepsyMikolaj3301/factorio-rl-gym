@@ -125,12 +125,16 @@ Tests against a real server need Docker: `uv run pytest -m live`.
 
 ### Releasing
 
-1. Run `uv version --bump minor` (or `patch`) and merge that change.
-2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+Run `uv version --bump minor` (or `patch`) and merge that change into `main`.
 
-`.github/workflows/release.yml` then builds the package, runs every test against the built wheel
-and publishes it to PyPI with
-[Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored.
+`.github/workflows/release.yml` runs on every merge. If the version in `pyproject.toml` has no
+`v<version>` tag yet, it builds the package, runs every test against the built wheel, publishes it
+to PyPI with [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (so no API token is
+stored), and then creates the tag and a GitHub release. Other merges release nothing. Do not
+push version tags yourself: a tagged version counts as published and is skipped.
+
+Merge nothing else until the release has finished. If publishing or tagging fails, use "Re-run
+failed jobs" on that run.
 
 ## License
 

@@ -2,10 +2,43 @@ name: Release to PyPI
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [main]
+
+permissions: {}
+
+# One release at a time, so that the next run sees the tag of the previous one.
+concurrency:
+  group: release
 
 jobs:
+  # Everything below is skipped unless pyproject.toml has a version without a tag.
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Check whether this version is already tagged
+        id: version
+        run: |
+          version=$(uv version --short)
+          tag=$(git ls-remote origin "refs/tags/v$version")
+          if [ -z "$tag" ]; then release=true; else release=false; fi
+          echo "version=$version, release=$release"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -16,8 +49,6 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - name: Check that the tag matches the package version
-        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
       # Builds the wheel from the sdist, so testing the wheel covers both.
       - run: uv build
       - name: Run all tests against the wheel, on a real server
@@ -44,3 +75,20 @@ jobs:
           path: dist/
       - uses: astral-sh/attest-action@39b6ce43875c196a579e31635b11aa2a2036384a # v0.0.7
       - run: uv publish
+
+  # Last, so that a tag always means a published version. If only this job fails, re-run it.
+  # GitHub refuses (403/404) if this commit changed a workflow and main has moved on since: then
+  # push the tag for this commit by hand and re-run this job, which will use the existing tag.
+  tag:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the built commit and create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: >
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY"
+          --target "$GITHUB_SHA" --generate-notes
