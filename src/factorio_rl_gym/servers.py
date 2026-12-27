@@ -2,7 +2,9 @@
 
 import json
 import subprocess
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,7 +47,11 @@ def connect(port: int, timeout: float = 30.0) -> RCONClient:
 
 def _docker(*args: str) -> str:
     try:
-        result = subprocess.run(["docker", *args], capture_output=True, text=True, check=False)
+        # In its own session, docker does not get the terminal's Ctrl-C, which could end it halfway
+        # and hide whether it did its work.
+        result = subprocess.run(
+            ["docker", *args], capture_output=True, text=True, check=False, start_new_session=True
+        )
     except FileNotFoundError as error:
         raise ServerError("Docker is not installed or not on PATH") from error
     if result.returncode != 0:
@@ -62,26 +68,40 @@ def start_servers(
     """
     if count < 1:
         raise ValueError("count must be at least 1")
-    servers: list[Server] = []
-    try:
-        for port in range(first_port, first_port + count):
-            server = Server(f"{LABEL}-{port}", port)
-            try:
-                _docker("create", *_create_args(server))
-            except ServerError:
-                raise  # not created; the name may belong to a server that is already running
-            except BaseException:
-                servers.append(server)  # interrupted, so it may exist
-                raise
-            servers.append(server)
+    servers = [Server(f"{LABEL}-{port}", port) for port in range(first_port, first_port + count)]
+    _pull_image()
+    # Only these are removed on failure: a refused name may belong to a server already running.
+    created: list[Server] = []
+    failed = threading.Event()
+
+    def start(server: Server) -> None:
+        _docker("create", *_create_args(server))
+        created.append(server)
+        if failed.is_set():  # a second Ctrl-C let the cleanup run before this container existed
+            stop_servers([server])
+        else:
             _docker("start", server.name)
+
+    try:
+        # Leaving the pool waits for calls in flight, so `created` is complete before the cleanup.
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(start, servers))
         deadline = time.monotonic() + ready_timeout
         for server in servers:
             _wait_until_ready(server, deadline)
     except BaseException:
-        stop_servers(servers)
+        failed.set()  # before the cleanup, so that no container is missed by both
+        stop_servers(created)
         raise
     return servers
+
+
+def _pull_image() -> None:
+    """Download the image if it is missing, before any thread could be stuck waiting for it."""
+    try:
+        _docker("image", "inspect", IMAGE)
+    except ServerError:
+        _docker("pull", IMAGE)
 
 
 def _create_args(server: Server) -> list[str]:
@@ -107,15 +127,15 @@ def _create_args(server: Server) -> list[str]:
 
 def _wait_until_ready(server: Server, deadline: float) -> None:
     while time.monotonic() < deadline:
-        if _docker("inspect", "--format", "{{.State.Running}}", server.name) != "true":
-            raise ServerError(
-                f"{server.name} exited:\n{_docker('logs', '--tail', '20', server.name)}"
-            )
         try:
             server.connect(timeout=5).close()
             return
         except RCONBaseError:
-            time.sleep(0.25)
+            time.sleep(0.05)
+        if _docker("inspect", "--format", "{{.State.Running}}", server.name) != "true":
+            raise ServerError(
+                f"{server.name} exited:\n{_docker('logs', '--tail', '20', server.name)}"
+            )
     raise ServerError(f"{server.name} was not ready in time")
 
 

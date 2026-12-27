@@ -1,4 +1,6 @@
 import json
+import signal
+import threading
 
 import pytest
 from factorio_rcon import RCONConnectError
@@ -69,7 +71,7 @@ def test_start_list_and_stop(docker):
 
 def test_servers_are_published_on_localhost_only(docker):
     start_servers(1, first_port=5000)
-    create = docker.calls[0]
+    [create] = [call for call in docker.calls if call[0] == "create"]
     assert create[create.index("--publish") + 1].startswith("127.0.0.1:")
 
 
@@ -81,30 +83,84 @@ def test_failed_start_removes_everything_it_created(docker):
 
 
 def test_name_conflict_leaves_the_existing_server_alone(docker, monkeypatch):
-    existing = start_servers(1, first_port=5000)
+    existing = start_servers(1, first_port=5001)
 
-    def refuse_create(command, *args):
-        if command == "create":
+    def refuse_taken_name(command, *args):
+        if command == "create" and existing[0].name in args:
             raise ServerError("name is already in use")
         return docker(command, *args)
 
-    monkeypatch.setattr(servers, "_docker", refuse_create)
+    monkeypatch.setattr(servers, "_docker", refuse_taken_name)
     with pytest.raises(ServerError, match="in use"):
-        start_servers(1, first_port=5000)
+        start_servers(3, first_port=5000)
     assert list_servers() == existing
 
 
-def test_interrupted_create_leaves_nothing_behind(docker, monkeypatch):
-    def interrupt_after_create(command, *args):
-        result = docker(command, *args)
+def fail():
+    raise ServerError("no space left")
+
+
+def press_ctrl_c():
+    main = threading.main_thread().ident
+    assert main is not None
+    threading.Event().wait(0.05)  # the main thread is now waiting for the containers
+    signal.pthread_kill(main, signal.SIGINT)
+
+
+@pytest.mark.parametrize(
+    ("stop", "error"), [(fail, ServerError), (press_ctrl_c, KeyboardInterrupt)]
+)
+def test_cleanup_waits_for_containers_still_being_created(docker, monkeypatch, stop, error):
+    slow_create_began = threading.Event()
+
+    def docker_with_slow_create(command, *args):
+        if command == "create" and "factorio-rl-gym-5000" in args:
+            assert slow_create_began.wait(5)
+            stop()
+        elif command == "create":
+            slow_create_began.set()
+            threading.Event().wait(0.2)  # long enough for a cleanup that does not wait
+        return docker(command, *args)
+
+    monkeypatch.setattr(servers, "_docker", docker_with_slow_create)
+    with pytest.raises(error):
+        start_servers(2, first_port=5000)
+    assert any("factorio-rl-gym-5001" in call for call in docker.calls if call[0] == "create")
+    assert docker.containers == {}
+
+
+def test_container_created_after_the_cleanup_is_removed(docker, monkeypatch):
+    cleanup_is_over = threading.Event()
+    removed = threading.Event()
+
+    def docker_with_late_create(command, *args):
         if command == "create":
-            raise KeyboardInterrupt
+            press_ctrl_c()
+            press_ctrl_c()  # ends the wait for this very call
+            assert cleanup_is_over.wait(5)
+        result = docker(command, *args)
+        if command == "rm":
+            removed.set()
         return result
 
-    monkeypatch.setattr(servers, "_docker", interrupt_after_create)
+    monkeypatch.setattr(servers, "_docker", docker_with_late_create)
     with pytest.raises(KeyboardInterrupt):
-        start_servers(1, first_port=5000)
+        start_servers(1)
+    cleanup_is_over.set()
+    assert removed.wait(5)
     assert docker.containers == {}
+
+
+def test_missing_image_is_downloaded_first(docker, monkeypatch):
+    def without_image(command, *args):
+        result = docker(command, *args)
+        if command == "image":
+            raise ServerError("no such image")
+        return result
+
+    monkeypatch.setattr(servers, "_docker", without_image)
+    start_servers(1)
+    assert [call[0] for call in docker.calls][:3] == ["image", "pull", "create"]
 
 
 def test_waits_until_rcon_accepts_connections(docker, monkeypatch):
@@ -121,7 +177,11 @@ def test_waits_until_rcon_accepts_connections(docker, monkeypatch):
     assert len(attempts) == 3
 
 
-def test_crashed_server_reports_its_log(docker):
+def test_crashed_server_reports_its_log(docker, monkeypatch):
+    def refuse(self, timeout):
+        raise RCONConnectError("refused")
+
+    monkeypatch.setattr(Server, "connect", refuse)
     docker.running = "false"
     with pytest.raises(ServerError, match="the reason"):
         start_servers(1)
@@ -146,3 +206,12 @@ def test_docker_errors_are_readable(monkeypatch, tmp_path):
     script.chmod(0o755)
     with pytest.raises(ServerError, match="docker ps failed: permission denied"):
         list_servers()
+
+
+def test_ctrl_c_does_not_reach_docker(monkeypatch, tmp_path):
+    script = tmp_path / "docker"
+    # Signals its whole process group, which must not include this test.
+    script.write_text("#!/bin/sh\ntrap '' INT\nkill -INT 0\necho finished\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert servers._docker("create") == "finished"
