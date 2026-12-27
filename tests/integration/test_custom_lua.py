@@ -1,5 +1,6 @@
 """Tests of the Lua that users pass through Python, against a real server."""
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -211,6 +212,13 @@ def test_error_text_that_is_not_utf8_keeps_the_connection(game):
     with pytest.raises(GameError, match=r"za późno: \?"):
         game.run_lua("error('za późno: \\255\\254')")
     assert game.reset(Scene(8)).tick == 0
+
+
+def test_a_scene_cannot_leave_the_game_running(game):
+    game.reset(Scene(8, lua="return function() game.tick_paused = false end"))
+    paused, tick = game.run_lua("return { game.tick_paused, game.tick }")
+    time.sleep(0.2)
+    assert (paused, game.run_lua("return game.tick")) == (True, tick)
 
 
 class BuildWalls(Task[Any, Any]):

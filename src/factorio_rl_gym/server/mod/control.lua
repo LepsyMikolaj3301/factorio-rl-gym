@@ -33,14 +33,15 @@ local function build(scene, view)
 end
 
 function operations.reset(request)
-  game.ticks_to_run = 0 -- a client may have disconnected in the middle of a step
-  game.tick_paused = true
-  game.speed = IDLE_SPEED
   custom.reset()
   local ok, message = xpcall(build, custom.traceback, request.scene, request.view)
   if not ok then
     custom.failure = message
   end
+  -- Last, because custom Lua may have changed them.
+  game.ticks_to_run = 0 -- a client may have disconnected in the middle of a step
+  game.tick_paused = true
+  game.speed = IDLE_SPEED
   return { error = custom.failure }
 end
 
