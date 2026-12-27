@@ -120,6 +120,16 @@ def test_a_process_that_dies_is_a_readable_error_and_can_be_closed(stopped):
     envs.close()
 
 
+def test_a_process_that_died_is_a_readable_error_when_rendering(stopped):
+    envs = make_vec(TASK, num_envs=2)
+    envs.reset()
+    envs.processes[1].kill()
+    envs.processes[1].join()
+    with pytest.raises(ServerError, match="ended unexpectedly"):
+        envs.render()
+    envs.close()
+
+
 def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(vector, "time", clock)

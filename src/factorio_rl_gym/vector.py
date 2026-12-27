@@ -88,6 +88,10 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
         self._games_times.append(self._returned_at - self._sent_at)
         return result
 
+    def call(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, ...]:
+        with _readable_process_errors():  # also covers render()
+            return super().call(name, *args, **kwargs)
+
     @property
     def timings(self) -> Timings:
         """How long the model and the games take."""
