@@ -62,6 +62,32 @@ def assert_rejected(game, action, reason):
     assert game.step(action, 0) == (before, reason)
 
 
+def fill_inventory(game):
+    """Leave no empty slot."""
+    game.run_lua("""
+        local inventory = arena.inventory()
+        inventory.sort_and_merge()
+        inventory.resize(#inventory - inventory.count_empty_stacks())
+    """)
+
+
+def test_actions_on_an_empty_tile_are_rejected(game):
+    start(game)
+    for action in [
+        Rotate(0, 0, Direction.EAST),
+        Repair(0, 0),
+        SetRecipe(0, 0, None),
+        SetFilters(0, 0),
+        SetSplitter(0, 0),
+        LimitSlots(0, 0),
+        CopySettings(0, 0, 1, 1),
+        SetWire(0, 0, 1, 1),
+        Mine(0, 0),
+        RemoveTile(0, 0),
+    ]:
+        assert_rejected(game, action, "nothing there")
+
+
 def test_rotate(game):
     start(
         game,
@@ -478,3 +504,36 @@ def test_placing_tells_other_code(game):
     assert_rejected(game, Place("straight-rail", 11, 11), "not aligned")
     do(game, Place(CHEST, 0, 0))
     assert game.run_lua("return built") == [CHEST]
+
+
+def test_a_full_inventory_changes_nothing(game):
+    start(
+        game,
+        Place(ASSEMBLER, 0, 0),
+        SetRecipe(0, 0, "iron-gear-wheel"),
+        Insert("iron-plate", 10, 0, 0),
+        Place(CHEST, 5, 0),
+        Insert("wood", 200, 5, 0),
+        PlaceTile("stone-path", 9, 0),
+        resources=[ResourcePatch("iron-ore", 12, 0, 1, 1)],
+        iron_plate=10,
+        wood=200,
+        stone_brick=1,
+        iron_chest=2,
+        concrete=2,
+    )
+    game.run_lua("arena.inventory().insert({ name = 'coal', count = 49 })")
+    fill_inventory(game)
+    for action in [
+        Remove(5, 0),
+        Take(5, 0),
+        SetRecipe(0, 0, None),
+        Place("iron-chest", 5, 0, replace=True),
+        Mine(12, 0),
+        RemoveTile(9, 0),
+        PlaceTile("concrete", 9, 0),
+    ]:
+        assert_rejected(game, action, "inventory full")
+    # One more piece of coal fits, but not two.
+    game.run_lua("arena.entity_at(5, 0).insert({ name = 'coal', count = 2 })")
+    assert do(game, Take(5, 0)).inventory["coal"] == 50

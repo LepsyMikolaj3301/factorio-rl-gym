@@ -367,8 +367,36 @@ state, rejected = game.step(Insert("coal", 5, x=3, y=5), ticks=600)
 print(state.produced)  # {'iron-ore': 2, 'iron-plate': 1}
 ```
 
-You can add [actions of your own](#your-own-lua). Connecting two entities with belts, pipes or power
-poles is planned as further built-in actions.
+The built-in actions are in `factorio_rl_gym.game`. They need no character in the world, have no
+reach and take no game time. `x, y` is any tile of an entity.
+
+| Action | What it does | Rejected, for example |
+|---|---|---|
+| `Place(name, x, y, direction, replace, type)` | builds with the top-left tile at `x, y`; `replace=True` also upgrades or turns what is there; `type="output"` makes the exit of an underground belt | `blocked`, `outside the arena`, `not in inventory` |
+| `Remove(x, y)` | picks up an entity with its contents | `nothing there`, `inventory full` |
+| `Rotate(x, y, direction)` | turns an entity | `cannot face there` |
+| `Repair(x, y)` | uses repair packs | `not damaged`, `not in inventory` |
+| `Insert(item, count, x, y)` | puts in ingredients, fuel, ammunition or modules, as many as fit | `not accepted`, `not in inventory` |
+| `Take(x, y, item, count)` | takes the output or what is on a belt; with `item`, that item from anywhere inside | `nothing to take`, `inventory full` |
+| `Mine(x, y, count)` | mines ore, a tree or a rock, or picks up an item from the ground | `blocked` by a building, `cannot be mined by hand` |
+| `PlaceTile(name, x, y)`, `RemoveTile(x, y)` | one tile of landfill, stone path or concrete | `blocked`, such as landfill on land |
+| `SetRecipe(x, y, recipe)` | sets or clears (`None`) the recipe of an assembling machine; its items go to the inventory | `recipe not available`, `inventory full` |
+| `SetFilters(x, y, items, blacklist)` | sets the filters of an inserter | `too many filters` |
+| `SetSplitter(x, y, input, output, filter)` | sets the preferred sides and the filter of a splitter | `a filter needs an output side` |
+| `LimitSlots(x, y, slots)` | limits how many slots of a chest inserters fill | `has no slot limit` |
+| `CopySettings(x, y, to_x, to_y)` | copies recipe, filters, slot limit and so on | `not compatible` |
+| `SetWire(x, y, to_x, to_y, wire, connected)` | connects or disconnects a `"copper"`, `"red"` or `"green"` wire | `out of reach`, `already connected` |
+
+- **A rejected action changes nothing.** `Insert`, `Take`, `Mine` and `Repair` succeed if they can do
+  a part. Unknown names raise `GameError`.
+- **Items are never created or lost**, also when the inventory is full: whatever would not fit is
+  rejected. The check is on the safe side, so with an almost full inventory `replace` and `SetRecipe`
+  can be rejected although the items would just have fitted. As in the game, fluids and fuel that is
+  already burning are lost.
+- `Mine` is instant, so limit `count` to keep it from being better than machines. What it mines does
+  not appear in `state.produced`.
+
+For anything else, write [actions of your own](#your-own-lua).
 
 ## Development
 
