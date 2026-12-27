@@ -31,7 +31,10 @@ local actions = {
 -- start, such as walking, ends with the step.
 local body_actions = {
   craft = require("actions.craft"),
+  drive = require("actions.drive"),
+  entervehicle = require("actions.entervehicle"),
   equip = require("actions.equip"),
+  leavevehicle = require("actions.leavevehicle"),
   shoot = require("actions.shoot"),
   walk = require("actions.walk"),
 }

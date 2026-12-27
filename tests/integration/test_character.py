@@ -7,9 +7,13 @@ from factorio_rl_gym.game import (
     CopySettings,
     Craft,
     Direction,
+    Drive,
+    EnterVehicle,
     Equip,
     Game,
     GameError,
+    Insert,
+    LeaveVehicle,
     Mine,
     Place,
     PlaceTile,
@@ -174,6 +178,21 @@ def test_death_ends_the_episode_and_leaves_a_corpse(game):
     assert start(game).character.health == 250
 
 
+@pytest.mark.parametrize("vehicle", [False, True])
+def test_a_reset_leaves_nothing_of_the_body(game, vehicle):
+    start(game, car=1, iron_plate=100)
+    do(game, Craft("iron-gear-wheel", 50))
+    if vehicle:
+        do(game, Place("car", 7, 5))
+        do(game, EnterVehicle(7, 5))
+    else:
+        game.run_lua("arena.character().die()")
+    assert game.reset(Scene(SIZE)).character is None
+    state, _ = game.step(None, 60)
+    assert (state.inventory, state.entities) == ({}, [])
+    assert game.run_lua("return #arena.surface().find_entities()") == 0
+
+
 def test_without_a_body_its_actions_raise(game):
     game.reset(Scene(SIZE))
     with pytest.raises(GameError, match="Walk needs a scene with a character"):
@@ -295,4 +314,82 @@ def test_shooting_has_a_range(game):
     assert state.character.equipment["firearm-magazine"] == 1
 
 
+# Driving
+
+
+def test_driving(game):
+    start(game, at=(5, 12), car=1, coal=5)
+    do(game, Place("car", 7, 12))
+    do(game, Insert("coal", 5, 7, 12))
+    assert_rejected(game, Drive("accelerating"), "not in a vehicle")
+    assert_rejected(game, LeaveVehicle(), "not in a vehicle")
+    assert do(game, EnterVehicle(7, 12)).character.vehicle == "car"
+    assert_rejected(game, EnterVehicle(7, 12), "in a vehicle")
+    assert_rejected(game, Walk(Direction.EAST), "in a vehicle")
+    assert_rejected(game, Remove(8, 13), "not removable")
+    before = position(game.step(None, 0)[0])
+    north = position(do(game, Drive("accelerating"), 40))
+    assert (north[0], north[1] < before[1] - 3) == (before[0], True)
+    turned = position(do(game, Drive("accelerating", "right"), 20))
+    assert turned[0] > north[0]
+
+
+@pytest.mark.parametrize("vehicle", ["car", "tank"])
+def test_the_edge_stops_a_vehicle_and_the_driver_gets_out_inside(game, vehicle):
+    start(game, at=(3, 9), coal=5, **{vehicle: 1})
+    do(game, Place(vehicle, 0, 9))
+    do(game, Insert("coal", 5, 0, 9))
+    do(game, EnterVehicle(0, 9))
+    state = do(game, Drive("accelerating"), 300)
+    assert state.character.y == {"car": 1, "tank": 1.5}[vehicle]
+    state = do(game, LeaveVehicle())
+    x, y = position(state)
+    assert state.character.vehicle is None
+    assert (0.5 <= x < SIZE, 0.5 <= y < SIZE) == (True, True)
+    assert position(do(game, Walk(Direction.SOUTHEAST), 30)) > (x + 1, y + 1)  # not stuck
+
+
+def test_vehicles_that_cannot_be_entered(game):
+    start(game, car=1, wooden_chest=1)
+    do(game, Place("car", 10, 5))
+    do(game, Place(CHEST, 7, 5))
+    assert_rejected(game, EnterVehicle(10, 5), "too far away")
+    assert_rejected(game, EnterVehicle(7, 5), "no vehicle there")
+
+
+def test_a_tank_shoots_with_the_gun_that_is_loaded(game):
+    start(game, tank=1, firearm_magazine=10)
+    do(game, Place("tank", 7, 5))
+    do(game, EnterVehicle(7, 5))
+    game.run_lua(enemy(16, 6))
+    assert_rejected(game, Shoot(16, 6), "no ammunition")
+    do(game, Insert("firearm-magazine", 10, 7, 5))
+    do(game, Shoot(16, 6), 60)
+    assert enemy_health(game).get("16", 0) < 200
+
+
 # Everything together
+
+
+def test_same_actions_give_the_same_result(game):
+    actions = [
+        Craft("iron-gear-wheel", 4),
+        Walk(Direction.SOUTHEAST),
+        Place("car", 9, 9),
+        Insert("coal", 5, 9, 9),
+        Walk(Direction.SOUTH),
+        EnterVehicle(9, 9),
+        *[Drive("accelerating", "left")] * 4,
+        LeaveVehicle(),
+        *[Walk(Direction.WEST)] * 3,
+    ]
+
+    def play():
+        start(game, iron_plate=20, car=1, coal=5)
+        return [game.step(action, 23) for action in actions]
+
+    first = play()
+    assert [rejected for _, rejected in first] == [None] * len(actions)
+    start(game, at=(20, 20), coal=7)
+    do(game, Walk(Direction.NORTH), 100)
+    assert play() == first

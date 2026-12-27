@@ -262,6 +262,27 @@ class Shoot(Action):
 
 
 @dataclass(frozen=True)
+class EnterVehicle(Action):
+    """Get into the car or tank at (x, y)."""
+
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class LeaveVehicle(Action):
+    """Stop the vehicle and get out next to it."""
+
+
+@dataclass(frozen=True)
+class Drive(Action):
+    """Drive during this step. Afterwards the vehicle rolls on until it stops."""
+
+    pedal: Literal["accelerating", "braking", "reversing", "nothing"]
+    steer: Literal["left", "straight", "right"] = "straight"
+
+
+@dataclass(frozen=True)
 class ResourcePatch:
     """A rectangle of ore with ``amount`` on every tile."""
 
