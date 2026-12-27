@@ -1,3 +1,7 @@
+# To release: run `uv version --bump minor` (or `patch`) and merge that change into main.
+# Merge nothing else until the run has finished. If publishing or tagging fails, use
+# "Re-run failed jobs". Do not push version tags by hand, except as described at the `tag` job:
+# a tagged version counts as published and is skipped.
 name: Release to PyPI
 
 on:
