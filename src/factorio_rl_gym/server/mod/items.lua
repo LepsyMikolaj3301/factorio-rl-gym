@@ -86,6 +86,21 @@ function items.collect(source)
   end
 end
 
+-- Gives the agent what the game returned, a list of item counts.
+function items.give(list)
+  for _, item in pairs(list) do
+    arena.inventory().insert(item)
+  end
+end
+
+-- Clears the recipe and gives the agent the ingredients and products. If the game emptied the
+-- machine, partly used magazines would become full.
+function items.clear_recipe(entity)
+  items.collect(entity.get_inventory(defines.inventory.crafter_input))
+  items.collect(entity.get_inventory(defines.inventory.crafter_output))
+  items.give(entity.set_recipe(nil))
+end
+
 -- The most items that mining `prototype`, of an entity or a tile, can give.
 function items.products(prototype)
   local list = {}

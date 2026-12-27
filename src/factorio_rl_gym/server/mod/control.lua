@@ -9,9 +9,17 @@ local custom = require("custom")
 -- Each file in actions/ handles one built-in action. A handler gets (arena, action) and returns
 -- nothing on success, or a message explaining why the game does not allow the action.
 local actions = {
+  copysettings = require("actions.copysettings"),
   insert = require("actions.insert"),
+  limitslots = require("actions.limitslots"),
   place = require("actions.place"),
   remove = require("actions.remove"),
+  repair = require("actions.repair"),
+  rotate = require("actions.rotate"),
+  setfilters = require("actions.setfilters"),
+  setrecipe = require("actions.setrecipe"),
+  setsplitter = require("actions.setsplitter"),
+  setwire = require("actions.setwire"),
   take = require("actions.take"),
 }
 

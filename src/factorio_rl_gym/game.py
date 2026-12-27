@@ -91,6 +91,98 @@ class Take(Action):
 
 
 @dataclass(frozen=True)
+class Rotate(Action):
+    """Turn the entity at (x, y) to face ``direction``."""
+
+    x: int
+    y: int
+    direction: Direction
+
+
+@dataclass(frozen=True)
+class Repair(Action):
+    """Repair the entity at (x, y) as far as the repair packs in the inventory last."""
+
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class SetRecipe(Action):
+    """Choose what the assembling machine at (x, y) makes, or ``None`` for nothing.
+
+    The ingredients and products of the previous recipe go to the inventory.
+    """
+
+    x: int
+    y: int
+    recipe: str | None
+
+
+@dataclass(frozen=True)
+class SetFilters(Action):
+    """Let the inserter at (x, y) move only ``items``, or with ``blacklist`` everything else.
+
+    Without ``items`` it moves everything.
+    """
+
+    x: int
+    y: int
+    items: Sequence[str] = ()
+    blacklist: bool = False
+
+
+@dataclass(frozen=True)
+class SetSplitter(Action):
+    """Set all options of the splitter at (x, y).
+
+    ``input`` and ``output`` are the preferred sides, seen in the direction of the belt. Items
+    called ``filter`` go only to the ``output`` side and all others to the other side.
+    """
+
+    x: int
+    y: int
+    input: Literal["left", "none", "right"] = "none"
+    output: Literal["left", "none", "right"] = "none"
+    filter: str | None = None
+
+
+@dataclass(frozen=True)
+class LimitSlots(Action):
+    """Let inserters fill only the first ``slots`` slots of the chest at (x, y), or all."""
+
+    x: int
+    y: int
+    slots: int | None = None
+
+
+@dataclass(frozen=True)
+class CopySettings(Action):
+    """Copy recipe, filters, slot limit and other settings from (x, y) to (to_x, to_y)."""
+
+    x: int
+    y: int
+    to_x: int
+    to_y: int
+
+
+@dataclass(frozen=True)
+class SetWire(Action):
+    """Connect, or with ``connected=False`` disconnect, the entities at (x, y) and (to_x, to_y).
+
+    For combinators and power switches, which have two sides, the wire goes from the output (right)
+    side of the first entity to the input (left) side of the second.
+    """
+
+    x: int
+    y: int
+    to_x: int
+    to_y: int
+    wire: Literal["copper", "red", "green"] = "copper"
+    connected: bool = True
+
+
+@dataclass(frozen=True)
 class ResourcePatch:
     """A rectangle of ore with ``amount`` on every tile."""
 

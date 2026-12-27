@@ -3,12 +3,21 @@
 import pytest
 
 from factorio_rl_gym.game import (
+    CopySettings,
+    Direction,
     Game,
     GameError,
     Insert,
+    LimitSlots,
     Place,
     Remove,
+    Repair,
+    Rotate,
     Scene,
+    SetFilters,
+    SetRecipe,
+    SetSplitter,
+    SetWire,
     Take,
 )
 
@@ -49,12 +58,254 @@ def assert_rejected(game, action, reason):
     assert game.step(action, 0) == (before, reason)
 
 
+def test_rotate(game):
+    start(
+        game,
+        Place("burner-inserter", 0, 0),
+        Place("splitter", 5, 0),
+        Place(CHEST, 9, 0),
+        Place("underground-belt", 0, 5, Direction.EAST),
+        Place("underground-belt", 3, 5, Direction.EAST, type="output"),
+    )
+    for action in [Rotate(0, 0, Direction.WEST), Rotate(5, 0, Direction.SOUTH)]:
+        entity = next(e for e in do(game, action).entities if (e.x, e.y) == (action.x, action.y))
+        assert entity.direction == action.direction
+    assert_rejected(game, Rotate(5, 0, Direction.EAST), "cannot face there")
+    assert_rejected(game, Rotate(9, 0, Direction.EAST), "cannot face there")
+
+    ends = (
+        "local r = {} for x = 0, 3, 3 do r[#r + 1] = arena.entity_at(x, 5).belt_to_ground_type end"
+    )
+    assert game.run_lua(f"{ends} return r") == ["input", "output"]
+    do(game, Rotate(0, 5, Direction.WEST))
+    assert game.run_lua(f"{ends} return r") == ["output", "input"]
+
+
+def test_repair_uses_as_much_of_the_packs_as_a_robot_would(game):
+    start(game, Place(ASSEMBLER, 0, 0), Place("stone-wall", 5, 0), repair_pack=1)
+    assert_rejected(game, Repair(0, 0), "not damaged")
+    status = """
+      local pack = arena.inventory().find_item_stack("repair-pack")
+      local machine, wall = arena.entity_at(0, 0), arena.entity_at(5, 0)
+      return { machine.health, wall.health, pack and pack.durability }
+    """
+    game.run_lua("arena.entity_at(0, 0).health = 130 arena.entity_at(5, 0).health = 192")
+    do(game, Repair(0, 0))  # 2 health for each of the pack's 300 units, 4 for walls
+    assert game.run_lua(status) == [300, 192, 215]
+    do(game, Repair(5, 0))
+    assert game.run_lua(status) == [300, 350, 175]
+    game.run_lua("""
+      arena.inventory().find_item_stack("repair-pack").durability = 50
+      arena.entity_at(0, 0).health = 100
+    """)
+    state = do(game, Repair(0, 0))
+    assert (game.run_lua(status), state.inventory) == ([200, 350], {})
+    assert_rejected(game, Repair(0, 0), "not in inventory")
+
+
 def test_a_damaged_building_stays_damaged(game):
     start(game, Place("stone-furnace", 0, 0))
     game.run_lua("arena.entity_at(0, 0).health = 50")
     do(game, Remove(0, 0))
     do(game, Place("stone-furnace", 0, 0))
     assert game.run_lua("return arena.entity_at(0, 0).health") == 50
+
+
+def test_a_new_recipe_returns_the_items_of_the_old_one(game):
+    start(
+        game,
+        Place(ASSEMBLER, 0, 0),
+        Place("electric-energy-interface", 4, 0),
+        Place(POLE, 3, 0),
+        SetRecipe(0, 0, "iron-gear-wheel"),
+        Insert("iron-plate", 9, 0, 0),
+        iron_plate=9,
+    )
+    state = do(game, None, ticks=90)  # one gear is done, the next in progress
+    assert next(e for e in state.entities if e.name == ASSEMBLER).items == {
+        "iron-plate": 5,
+        "iron-gear-wheel": 1,
+    }
+    assert do(game, SetRecipe(0, 0, "iron-gear-wheel")).inventory == {}
+    state = do(game, SetRecipe(0, 0, "iron-chest"))
+    assert state.inventory == {"iron-plate": 7, "iron-gear-wheel": 1}
+    do(game, Insert("iron-plate", 7, 0, 0))
+    assert do(game, SetRecipe(0, 0, None)).inventory == state.inventory
+
+
+def test_changing_recipes_does_not_refill_magazines(game):
+    start(
+        game,
+        Place(ASSEMBLER, 0, 0),
+        SetRecipe(0, 0, "piercing-rounds-magazine"),
+        lua="""return function(arena)
+          arena.inventory().insert({ name = "firearm-magazine", count = 5, ammo = 3 })
+        end""",
+    )
+    ammo = """
+      local stack = arena.inventory().find_item_stack("firearm-magazine")
+      return { stack.count, stack.ammo }
+    """
+    for change in [
+        SetRecipe(0, 0, None),
+        SetRecipe(0, 0, "piercing-rounds-magazine"),
+    ]:
+        do(game, change)
+        game.step(Insert("firearm-magazine", 5, 0, 0), 0)
+    do(game, Remove(0, 0))
+    assert game.run_lua(ammo) == [5, 3]
+
+
+def test_recipes_that_are_not_available(game):
+    start(
+        game,
+        Place(ASSEMBLER, 0, 0),
+        Place(CHEST, 5, 0),
+        Place("rocket-silo", 0, 5),
+        lua='return function(arena) arena.force().recipes["pipe"].enabled = false end',
+    )
+    for recipe in ["pipe", "iron-plate", "electric-engine-unit"]:  # locked, smelted, needs fluid
+        assert_rejected(game, SetRecipe(0, 0, recipe), "recipe not available")
+    for x, y in [(5, 0), (0, 5)]:
+        assert_rejected(game, SetRecipe(x, y, "iron-chest"), "has no choice of recipe")
+    with pytest.raises(GameError, match="unknown recipe: no-such"):
+        game.step(SetRecipe(0, 0, "no-such"), 0)
+
+
+def test_wires(game):
+    start(
+        game,
+        Place(POLE, 0, 0),
+        Place(POLE, 5, 0),
+        Place(POLE, 20, 0),
+        Place(CHEST, 5, 3),
+        Place("stone-wall", 3, 3),
+    )
+    poles = 0, 0, 5, 0  # poles in reach of each other connect when they are placed
+    assert_rejected(game, SetWire(*poles), "already connected")
+    do(game, SetWire(*poles, connected=False))
+    assert_rejected(game, SetWire(*poles, connected=False), "not connected")
+    assert game.run_lua("return arena.entity_at(0, 0).electric_network_id") != game.run_lua(
+        "return arena.entity_at(5, 0).electric_network_id"
+    )
+    do(game, SetWire(*poles))
+    for wire in ["red", "green"]:
+        do(game, SetWire(0, 0, 5, 3, wire))
+        do(game, SetWire(0, 0, 5, 3, wire, connected=False))
+    assert_rejected(game, SetWire(0, 0, 20, 0), "out of reach")
+    for action in [SetWire(0, 0, 5, 3), SetWire(0, 0, 3, 3, "red"), SetWire(0, 0, 0, 0)]:
+        assert_rejected(game, action, "cannot be wired")
+    with pytest.raises(GameError, match="unknown wire: blue"):
+        game.step(SetWire(*poles, "blue"), 0)  # ty: ignore[invalid-argument-type]
+
+
+def test_wires_go_from_output_to_input(game):
+    start(
+        game,
+        Place(POLE, 0, 0),
+        Place("power-switch", 2, 0),
+        Place(POLE, 5, 0),
+        Place("arithmetic-combinator", 2, 3),
+        Place("decider-combinator", 4, 3),
+    )
+    do(game, SetWire(0, 0, 2, 0))
+    do(game, SetWire(2, 0, 5, 0))
+    do(game, SetWire(2, 3, 4, 3, "red"))
+    connected = """
+      local ids = defines.wire_connector_id
+      local function wired(x, y, from, to_x, to_y, to)
+        return arena.entity_at(x, y).get_wire_connector(ids[from], true).is_connected_to(
+          arena.entity_at(to_x, to_y).get_wire_connector(ids[to], true))
+      end
+      return {
+        wired(0, 0, "pole_copper", 2, 0, "power_switch_left_copper"),
+        wired(2, 0, "power_switch_right_copper", 5, 0, "pole_copper"),
+        wired(2, 3, "combinator_output_red", 4, 3, "combinator_input_red"),
+      }
+    """
+    assert game.run_lua(connected) == [True, True, True]
+
+
+def test_filters_decide_what_an_inserter_moves(game):
+    start(
+        game,
+        Place(CHEST, 0, 0),
+        Place("burner-inserter", 1, 0, Direction.WEST),
+        Place(CHEST, 2, 0),
+        Insert("coal", 5, 0, 0),
+        Insert("wood", 5, 0, 0),
+        Insert("coal", 5, 1, 0),
+        coal=10,
+        wood=5,
+    )
+
+    def moved():
+        state = do(game, None, ticks=600)
+        return next(e for e in state.entities if e.x == 2).items
+
+    do(game, SetFilters(1, 0, ["wood"]))
+    assert moved() == {"wood": 5}
+    do(game, SetFilters(1, 0, ["coal"], blacklist=True))
+    assert moved() == {"wood": 5}
+    do(game, SetFilters(1, 0))
+    assert moved() == {"wood": 5, "coal": 5}
+    assert_rejected(game, SetFilters(1, 0, ["coal"] * 6), "too many filters")
+    assert_rejected(game, SetFilters(0, 0, ["coal"]), "has no filters")
+    with pytest.raises(GameError, match="unknown item: no-such"):
+        game.step(SetFilters(1, 0, ["no-such"]), 0)
+
+
+def test_a_splitter_sorts(game):
+    belts = [Place(BELT, x, y) for x in (0, 1) for y in (0, 1, 3)]
+    start(game, *belts, Place("splitter", 0, 2), Place(CHEST, 5, 0), coal=4, wood=4)
+    assert_rejected(game, SetSplitter(0, 2, filter="coal"), "a filter needs an output side")
+    assert_rejected(game, SetSplitter(5, 0), "not a splitter")
+    do(game, SetSplitter(0, 2, input="right", output="left", filter="coal"))
+    assert game.run_lua("return arena.entity_at(0, 2).splitter_input_priority") == "right"
+    game.run_lua("""
+      for x = 0, 1 do
+        for line = 1, 2 do
+          local belt = arena.entity_at(x, 3).get_transport_line(line)
+          belt.insert_at(0.2, { name = "coal" })
+          belt.insert_at(0.7, { name = "wood" })
+        end
+      end
+    """)
+    state = do(game, None, ticks=300)
+    items = {x: {} for x in (0, 1)}
+    for belt in state.entities:
+        if belt.name == BELT:
+            items[belt.x] |= belt.items
+    assert [set(items[0]), set(items[1])] == [{"coal"}, {"wood"}]
+
+
+def test_limited_slots(game):
+    start(game, Place(CHEST, 0, 0), Place(POLE, 5, 0), coal=1000)
+    for slots, inserted in [(0, 0), (2, 100), (None, 800), (100, 800)]:
+        do(game, LimitSlots(0, 0, slots))
+        state, _ = game.step(Insert("coal", 1000, 0, 0), 0)
+        assert state.inventory["coal"] == 1000 - inserted
+    assert_rejected(game, LimitSlots(5, 0, 1), "has no slot limit")
+
+
+def test_copy_settings(game):
+    start(
+        game,
+        Place(ASSEMBLER, 0, 0),
+        Place(ASSEMBLER, 5, 0),
+        Place(CHEST, 10, 0),
+        Place("iron-chest", 12, 0),
+        SetRecipe(0, 0, "iron-gear-wheel"),
+        SetRecipe(5, 0, "iron-chest"),
+        Insert("iron-plate", 10, 5, 0),
+        LimitSlots(10, 0, 3),
+        iron_plate=10,
+    )
+    assert do(game, CopySettings(0, 0, 5, 0)).inventory == {"iron-plate": 10}
+    assert game.run_lua("return arena.entity_at(5, 0).get_recipe().name") == "iron-gear-wheel"
+    do(game, CopySettings(10, 0, 12, 0))
+    assert game.run_lua("return arena.entity_at(12, 0).get_inventory(1).get_bar()") == 4
+    assert_rejected(game, CopySettings(10, 0, 0, 0), "not compatible")
 
 
 def test_take_chosen_items(game):
@@ -98,6 +349,38 @@ def test_insert_chooses_the_right_slots(game):
         do(game, Insert(item, 2, place.x, place.y))
     slots = "return { arena.entity_at(0, 0).get_module_inventory().get_item_count() }"
     assert game.run_lua(slots) == [2]
+
+
+def test_replace(game):
+    start(
+        game,
+        Place(BELT, 0, 0, Direction.EAST),
+        Place("inserter", 5, 0),
+        SetFilters(5, 0, ["coal"]),
+        Place("steel-chest", 10, 0),
+        Insert("coal", 1000, 10, 0),
+        fast_transport_belt=2,
+        fast_inserter=1,
+        wooden_chest=2,
+        coal=1000,
+    )
+    fast = "fast-transport-belt"
+    assert_rejected(game, Place(fast, 0, 0, Direction.EAST), "blocked")
+    state = do(game, Place(fast, 0, 0, Direction.EAST, replace=True))
+    assert (state.inventory[BELT], state.inventory[fast]) == (1, 1)
+    assert_rejected(game, Place(fast, 0, 0, Direction.EAST, replace=True), "blocked")
+    assert_rejected(game, Place(CHEST, 0, 0, replace=True), "blocked")
+    do(game, Place(CHEST, 0, 1, replace=True))  # nothing to replace
+
+    do(game, Place("fast-inserter", 5, 0, replace=True))
+    assert game.run_lua("return arena.entity_at(5, 0).get_filter(1).name") == "coal"
+
+    state = do(game, Place(CHEST, 10, 0, replace=True))
+    assert next(e for e in state.entities if e.x == 10).items == {"coal": 800}
+    assert (state.inventory["coal"], state.inventory["steel-chest"]) == (200, 1)
+    assert (
+        game.run_lua("return arena.surface().count_entities_filtered({ type = 'character' })") == 0
+    )
 
 
 def test_placing_tells_other_code(game):
