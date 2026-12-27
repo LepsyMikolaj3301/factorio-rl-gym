@@ -1,12 +1,19 @@
 """Start and stop Factorio servers in Docker, one container per server."""
 
 import json
+import multiprocessing
+import os
+import random
+import socket
 import subprocess
+import tempfile
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 from factorio_rcon import RCONBaseError, RCONClient
 
@@ -38,6 +45,45 @@ class Server:
     def connect(self, timeout: float = 30.0) -> RCONClient:
         """Open a new RCON connection."""
         return connect(self.port, timeout)
+
+    def _crash_log(self) -> str | None:
+        """Return the end of the log if the server is no longer running."""
+        if _docker("inspect", "--format", "{{.State.Running}}", self.name) == "true":
+            return None
+        return _docker("logs", "--tail", "20", self.name)
+
+
+@dataclass(frozen=True)
+class OwnedServer(Server):
+    """A server that ends with the process that started it, even if that is killed.
+
+    It stops when the standard input of its ``docker run`` closes. Only this process holds the
+    other end, and the operating system closes it when the process is gone.
+    """
+
+    _process: subprocess.Popen[bytes]
+    _lifeline: IO[bytes]
+    _started: IO[bytes]
+    _log: IO[bytes]
+
+    def _crash_log(self) -> str | None:
+        if self._process.poll() is None:
+            return None
+        self._log.seek(0)
+        return "\n".join(self._log.read().decode(errors="replace").splitlines()[-20:])
+
+
+_lifelines: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()
+
+
+def _close_lifelines() -> None:
+    for lifeline in list(_lifelines):
+        lifeline.close()
+
+
+# A forked child gets a copy of every lifeline and would keep the servers alive.
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_close_lifelines)
 
 
 def connect(port: int, timeout: float = 30.0) -> RCONClient:
@@ -96,6 +142,78 @@ def start_servers(
     return servers
 
 
+def start_owned_servers(count: int, ready_timeout: float = 120.0) -> list[OwnedServer]:
+    """Start servers on free ports that end with this process, however it ends."""
+    if count < 1:
+        raise ValueError("count must be at least 1")
+    # Starting the workers would fail with the same advice, but only after starting more servers.
+    if getattr(multiprocessing.current_process(), "_inheriting", False):
+        raise RuntimeError(
+            "a worker process imported your script and reached the code that starts servers; "
+            'put that code under `if __name__ == "__main__":`'
+        )
+    first_port = _free_ports(count)
+    _pull_image()
+    servers: list[OwnedServer] = []
+    try:
+        for port in range(first_port, first_port + count):
+            servers.append(_run_owned(Server(f"{LABEL}-{port}", port)))
+        deadline = time.monotonic() + ready_timeout
+        for server in servers:
+            # Without this line docker failed, and the port may lead to somebody else's server.
+            if not server._started.readline():
+                server._process.wait()
+                raise ServerError(f"{server.name} exited:\n{server._crash_log()}")
+            _wait_until_ready(server, deadline)
+    except BaseException:
+        stop_owned_servers(servers)
+        raise
+    return servers
+
+
+def _free_ports(count: int) -> int:
+    """Return the first of ``count`` consecutive free ports."""
+    # Random, so that scripts starting together do not pick the same ports. SystemRandom leaves the
+    # user's seeded random numbers alone. The range ends below the ports Linux gives to clients.
+    for _ in range(100):
+        first = random.SystemRandom().randrange(DEFAULT_PORT + 1000, 32_000)
+        if all(map(_is_free, range(first, first + count))):
+            return first
+    raise ServerError(f"found no {count} consecutive free ports")
+
+
+def _is_free(port: int) -> bool:
+    try:
+        socket.create_server(("127.0.0.1", port)).close()
+    except OSError:
+        return False
+    return True
+
+
+def _run_owned(server: Server) -> OwnedServer:
+    log = tempfile.TemporaryFile()  # noqa: SIM115 (not a pipe: nobody reads it, so it would fill up)
+    process = subprocess.Popen(
+        ["docker", "run", "--rm", "--interactive", *_create_args(server), "owned"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,  # carries only one line, see start.sh
+        stderr=log,
+        bufsize=0,
+        start_new_session=True,  # as in _docker
+    )
+    assert process.stdin
+    assert process.stdout
+    _lifelines.add(process.stdin)
+    return OwnedServer(server.name, server.port, process, process.stdin, process.stdout, log)
+
+
+def stop_owned_servers(servers: list[OwnedServer]) -> None:
+    """Stop ``servers`` and wait until their containers are removed."""
+    for server in servers:
+        server._lifeline.close()
+    for server in servers:
+        server._process.wait()
+
+
 def _pull_image() -> None:
     """Download the image if it is missing, before any thread could be stuck waiting for it."""
     try:
@@ -132,10 +250,8 @@ def _wait_until_ready(server: Server, deadline: float) -> None:
             return
         except RCONBaseError:
             time.sleep(0.05)
-        if _docker("inspect", "--format", "{{.State.Running}}", server.name) != "true":
-            raise ServerError(
-                f"{server.name} exited:\n{_docker('logs', '--tail', '20', server.name)}"
-            )
+        if (log := server._crash_log()) is not None:
+            raise ServerError(f"{server.name} exited:\n{log}")
     raise ServerError(f"{server.name} was not ready in time")
 
 
