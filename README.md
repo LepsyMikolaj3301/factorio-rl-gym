@@ -199,17 +199,17 @@ from functools import partial
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
 
-from factorio_rl_gym.servers import start_servers, stop_servers
+from factorio_rl_gym.servers import start_owned_servers, stop_owned_servers
 
 if __name__ == "__main__":
-    servers = start_servers(4)
-    try:
-        envs = VecMonitor(SubprocVecEnv([partial(make_env, server.port) for server in servers]))
-        PPO("MlpPolicy", envs).learn(100_000)
-        envs.close()
-    finally:
-        stop_servers(servers)
+    servers = start_owned_servers(4)
+    envs = VecMonitor(SubprocVecEnv([partial(make_env, server.port) for server in servers]))
+    PPO("MlpPolicy", envs).learn(100_000)
+    envs.close()
+    stop_owned_servers(servers)
 ```
+
+Like those of `make_vec`, these servers use free ports and stop when the script ends in any way.
 
 ## Controlling the game
 
