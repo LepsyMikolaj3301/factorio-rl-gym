@@ -8,7 +8,7 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 import numpy as np
 from factorio_rcon import RCONBaseError
@@ -42,12 +42,20 @@ class Action:
 
 @dataclass(frozen=True)
 class Place(Action):
-    """Place an entity from the inventory with its top-left tile at (x, y)."""
+    """Place an entity from the inventory with its top-left tile at (x, y).
+
+    ``replace`` allows it to take the place of a similar entity, such as a slower belt, which goes
+    to the inventory. The new entity keeps the settings, and the contents as far as they fit.
+    ``type`` is for underground belts: the entrance (``"input"``, the default) or the exit
+    (``"output"``). At both, ``direction`` is where the items move.
+    """
 
     name: str
     x: int
     y: int
     direction: Direction = Direction.NORTH
+    replace: bool = False
+    type: Literal["input", "output"] | None = None
 
 
 @dataclass(frozen=True)
@@ -70,10 +78,16 @@ class Insert(Action):
 
 @dataclass(frozen=True)
 class Take(Action):
-    """Take everything from the output of the entity at (x, y)."""
+    """Take up to ``count`` items, by default all, from the entity at (x, y).
+
+    Without ``item``, this takes from its output, such as the contents of a chest, or from a belt.
+    With ``item``, it takes that item from anywhere in the entity, also fuel and modules.
+    """
 
     x: int
     y: int
+    item: str | None = None
+    count: int | None = None
 
 
 @dataclass(frozen=True)
