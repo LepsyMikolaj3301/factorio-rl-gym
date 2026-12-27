@@ -1,12 +1,16 @@
 """Typed client for the factorio-rl-gym mod running on a server."""
 
+import base64
 import json
+import math
 import time
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from typing import Any, Protocol
 
+import numpy as np
 from factorio_rcon import RCONBaseError
 
 _POLL_INTERVAL = 0.0005
@@ -80,6 +84,23 @@ class Scene:
 
 
 @dataclass(frozen=True)
+class View:
+    """What :class:`State` contains besides the inventory and production.
+
+    ``map`` lists the entities and tiles to draw into ``State.map``. Where several cover the same
+    tile, the one listed last is shown. ``entities=False`` leaves out the entity list, which is
+    slow in large worlds.
+    """
+
+    map: Sequence[str] = ()
+    entities: bool = True
+
+    def __post_init__(self) -> None:
+        if len(self.map) > 255:
+            raise ValueError("a map can show at most 255 names")
+
+
+@dataclass(frozen=True)
 class Entity:
     """A placed entity. (x, y) is its top-left tile."""
 
@@ -96,12 +117,30 @@ class Entity:
 
 @dataclass(frozen=True)
 class State:
-    """The world after the last step. ``tick`` and ``produced`` count from the reset."""
+    """The world after the last step. ``tick`` and ``produced`` count from the reset.
+
+    ``map`` is a read-only ``uint8`` array indexed ``[y, x]``: 0 is a tile with nothing from
+    ``View.map``, 1 is its first name, 2 its second. It is ``None`` if the view has no names.
+    """
 
     tick: int
     inventory: Mapping[str, int]
     entities: Sequence[Entity]
     produced: Mapping[str, int]
+    map: np.ndarray | None = None
+
+
+class _NoEntities(Sequence[Entity]):
+    """Stands in for the entity list a view left out, so that it is not mistaken for no entities."""
+
+    def __len__(self) -> int:
+        raise GameError("the view has entities=False, so the entity list was not requested")
+
+    def __getitem__(self, index: Any) -> Any:
+        return len(self)  # raises
+
+
+_NO_ENTITIES = _NoEntities()
 
 
 class Connection(Protocol):
@@ -123,9 +162,9 @@ class Game:
         self._connection = connection
         self._step_timeout = step_timeout
 
-    def reset(self, scene: Scene) -> State:
-        """Clear the world and build ``scene``."""
-        self._call("reset", scene=asdict(scene))
+    def reset(self, scene: Scene, view: View | None = None) -> State:
+        """Clear the world and build ``scene``. ``view`` applies until the next reset."""
+        self._call("reset", scene=asdict(scene), view=asdict(view or View()))
         return self._observe()
 
     def step(self, action: Action | None, ticks: int) -> tuple[State, str | None]:
@@ -149,11 +188,15 @@ class Game:
                 raise GameError("the game did not finish the step in time")
             time.sleep(_POLL_INTERVAL)
         state = reply["state"]
+        entities = _NO_ENTITIES
+        if "entities" in state:
+            entities = [Entity(**entity) for entity in state["entities"]]
         return State(
             tick=state["tick"],
             inventory=state["inventory"],
-            entities=[Entity(**entity) for entity in state["entities"]],
+            entities=entities,
             produced=state["produced"],
+            map=_decode_map(state["map"]) if "map" in state else None,
         )
 
     def _call(self, operation: str, **arguments: Any) -> dict[str, Any]:
@@ -168,3 +211,9 @@ class Game:
         if "error" in reply:
             raise GameError(reply["error"])
         return reply
+
+
+def _decode_map(encoded: str) -> np.ndarray:
+    cells = np.frombuffer(zlib.decompress(base64.b64decode(encoded)), np.uint8)
+    size = math.isqrt(len(cells))
+    return cells.reshape(size, size)

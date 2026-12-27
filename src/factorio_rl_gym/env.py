@@ -6,7 +6,7 @@ from typing import Any
 import gymnasium
 import numpy as np
 
-from factorio_rl_gym.game import Action, Game, Scene, State
+from factorio_rl_gym.game import Action, Game, Scene, State, View
 
 
 class Task[Observation, Choice](ABC):
@@ -17,6 +17,8 @@ class Task[Observation, Choice](ABC):
 
     observation_space: gymnasium.Space[Observation]
     action_space: gymnasium.Space[Choice]
+    #: What the states passed to the methods below contain.
+    view: View = View()
 
     @abstractmethod
     def scene(self, rng: np.random.Generator) -> Scene:
@@ -69,7 +71,7 @@ class FactorioEnv[Observation, Choice](gymnasium.Env[Observation, Choice]):
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[Observation, dict[str, Any]]:
         super().reset(seed=seed)
-        self._state = self.game.reset(self.task.scene(self.np_random))
+        self._state = self.game.reset(self.task.scene(self.np_random), self.task.view)
         return self.task.observe(self._state), {}
 
     def step(self, action: Choice) -> tuple[Observation, float, bool, bool, dict[str, Any]]:

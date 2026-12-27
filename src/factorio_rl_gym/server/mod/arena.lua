@@ -126,19 +126,70 @@ local function describe(entity)
   }
 end
 
-function arena.state()
-  local surface = arena.surface()
-  local entities = {}
-  for _, entity in pairs(surface.find_entities_filtered({ force = arena.force() })) do
-    entities[#entities + 1] = describe(entity)
+local function entities()
+  local described = {}
+  for _, entity in pairs(arena.surface().find_entities_filtered({ force = arena.force() })) do
+    described[#described + 1] = describe(entity)
   end
+  return described
+end
+
+function arena.check_view(view)
+  for _, name in pairs(view.map) do
+    if not (prototypes.entity[name] or prototypes.tile[name]) then
+      error("unknown entity or tile: " .. name)
+    end
+  end
+end
+
+-- One byte per tile, row by row: the position in `names` of what covers the tile, 0 for nothing.
+-- Later names overwrite earlier ones.
+local function map(names)
+  local surface, size = arena.surface(), storage.size
+  local area = { { 0, 0 }, { size, size } }
+  local cells = {}
+  for index = 1, size * size do
+    cells[index] = "\0"
+  end
+  for value, name in ipairs(names) do
+    local char = string.char(value)
+    local function paint(x, y)
+      if x >= 0 and y >= 0 and x < size and y < size then
+        cells[y * size + x + 1] = char
+      end
+    end
+    if prototypes.tile[name] then
+      for _, tile in pairs(surface.find_tiles_filtered({ area = area, name = name })) do
+        paint(tile.position.x, tile.position.y)
+      end
+    else
+      for _, entity in pairs(surface.find_entities_filtered({ area = area, name = name })) do
+        local position = entity.position
+        -- Robots and fire have no size.
+        local width, height = math.max(1, entity.tile_width), math.max(1, entity.tile_height)
+        local left = math.floor(position.x - width / 2 + 0.5)
+        local top = math.floor(position.y - height / 2 + 0.5)
+        for y = top, top + height - 1 do
+          for x = left, left + width - 1 do
+            paint(x, y)
+          end
+        end
+      end
+    end
+  end
+  return helpers.encode_string(table.concat(cells))
+end
+
+function arena.state()
+  local view = storage.view
   local inventory = {}
   add_contents(inventory, storage.inventory.get_contents())
   return {
     tick = game.tick - storage.started_at,
     inventory = inventory,
-    entities = entities,
-    produced = arena.force().get_item_production_statistics(surface).input_counts,
+    entities = view.entities and entities() or nil,
+    map = #view.map > 0 and map(view.map) or nil,
+    produced = arena.force().get_item_production_statistics(arena.surface()).input_counts,
   }
 end
 

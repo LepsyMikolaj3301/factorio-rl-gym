@@ -1,10 +1,12 @@
+import base64
 import json
+import zlib
 
 import pytest
 from factorio_rcon import RCONClosed
 
 from factorio_rl_gym import game as game_module
-from factorio_rl_gym.game import Game, GameError, Insert, Scene
+from factorio_rl_gym.game import Game, GameError, Insert, Scene, View
 
 STATE = {
     "tick": 60,
@@ -51,14 +53,34 @@ def test_rejection_is_returned():
     assert Game(connection).step(None, ticks=0)[1] == "blocked"
 
 
-def test_reset_sends_the_scene():
+def test_reset_sends_the_scene_and_the_default_view():
     connection = FakeConnection({}, {"state": STATE})
     Game(connection).reset(Scene(size=8, inventory={"coal": 1}))
+    assert connection.requests[0]["view"] == {"map": [], "entities": True}
     assert connection.requests[0]["scene"] == {
         "size": 8,
         "resources": [],
         "inventory": {"coal": 1},
     }
+
+
+def test_a_map_can_replace_the_entity_list():
+    cells = base64.b64encode(zlib.compress(bytes([0, 1, 0, 255]))).decode()
+    reply = {key: value for key, value in STATE.items() if key != "entities"} | {"map": cells}
+    connection = FakeConnection({}, {"state": reply})
+    state = Game(connection).reset(Scene(size=2), View(map=["coal"], entities=False))
+    assert connection.requests[0]["view"] == {"map": ["coal"], "entities": False}
+    assert state.map is not None
+    assert state.map.tolist() == [[0, 1], [0, 255]]
+    for use in (list, bool, lambda entities: entities[0]):
+        with pytest.raises(GameError, match="not requested"):
+            use(state.entities)
+
+
+def test_a_map_has_at_most_255_names():
+    View(map=["coal"] * 255)
+    with pytest.raises(ValueError, match="255"):
+        View(map=["coal"] * 256)
 
 
 @pytest.mark.parametrize(
