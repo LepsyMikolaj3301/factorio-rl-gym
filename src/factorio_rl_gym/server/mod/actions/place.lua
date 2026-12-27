@@ -17,10 +17,7 @@ return function(arena, action)
   local prototype = prototypes.entity[action.name] or error("unknown entity: " .. action.name)
   local item = (prototype.items_to_place_this or {})[1]
     or error("entity cannot be placed: " .. action.name)
-  local width, height = prototype.tile_width, prototype.tile_height
-  if action.direction % 8 == 4 then
-    width, height = height, width
-  end
+  local width, height = arena.size_of(prototype, action.direction)
 
   local surface, inventory = arena.surface(), arena.inventory()
   if inventory.get_item_count(item.name) < item.count then

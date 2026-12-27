@@ -69,6 +69,29 @@ function operations.reset(request)
   return { error = custom.failure }
 end
 
+-- Whether the character reaches what a built-in action is about.
+local function reaches(character, name, fields)
+  local x, y = fields.x, fields.y
+  if name == "mine" then
+    return arena.in_reach(x, y, character.resource_reach_distance)
+  elseif name == "placetile" or name == "removetile" then
+    return arena.in_reach(x, y)
+  elseif name == "place" then
+    local prototype = prototypes.entity[fields.name] or error("unknown entity: " .. fields.name)
+    return arena.in_reach(x, y, nil, arena.size_of(prototype, fields.direction))
+  end
+  -- Any tile of an entity will do, so the nearest one counts.
+  local function reaches_entity(tile_x, tile_y)
+    local entity = arena.entity_at(tile_x, tile_y)
+    if not entity then
+      return arena.in_reach(tile_x, tile_y)
+    end
+    local left, top, width, height = arena.tiles(entity)
+    return arena.in_reach(left, top, nil, width, height)
+  end
+  return reaches_entity(x, y) and (not fields.to_x or reaches_entity(fields.to_x, fields.to_y))
+end
+
 -- Applies an action and returns why it was rejected, or nil.
 local function act(action)
   local character = arena.character()
@@ -83,11 +106,7 @@ local function act(action)
       or error(action.name .. " needs a scene with a character", 0)
   else
     handler = actions[action.name:lower()] or error("unknown action: " .. action.name)
-    local reach = character and action.name == "Mine" and character.resource_reach_distance or nil
-    if
-      not arena.in_reach(fields.x, fields.y, reach)
-      or fields.to_x and not arena.in_reach(fields.to_x, fields.to_y)
-    then
+    if character and not reaches(character, action.name:lower(), fields) then
       return "too far away"
     end
   end

@@ -50,14 +50,16 @@ function arena.inventory()
   return character and character.get_main_inventory() or storage.inventory
 end
 
--- Whether the agent's body is at most `distance`, by default its reach, from the middle of a tile.
--- Without a body the agent reaches everything.
-function arena.in_reach(x, y, distance)
+-- Whether the agent's body is at most `distance`, by default its reach, from the middle of a tile,
+-- or of the nearest one in a rectangle of tiles. Without a body the agent reaches everything.
+function arena.in_reach(x, y, distance, width, height)
   local character = arena.character()
   if not character then
     return true
   end
-  local dx, dy = x + 0.5 - character.position.x, y + 0.5 - character.position.y
+  local body_x, body_y = character.position.x - 0.5, character.position.y - 0.5
+  local dx = math.max(x, math.min(x + (width or 1) - 1, body_x)) - body_x
+  local dy = math.max(y, math.min(y + (height or 1) - 1, body_y)) - body_y
   return dx * dx + dy * dy <= (distance or character.reach_distance) ^ 2
 end
 
@@ -143,6 +145,21 @@ function arena.entities(area)
   return found
 end
 
+-- The tiles an entity covers: left, top, width and height.
+function arena.tiles(entity)
+  local width, height = entity.tile_width, entity.tile_height
+  local left = math.floor(entity.position.x - width / 2 + 0.5)
+  return left, math.floor(entity.position.y - height / 2 + 0.5), width, height
+end
+
+-- The width and height of an entity that would be placed facing `direction`.
+function arena.size_of(prototype, direction)
+  if direction % 8 == 4 then
+    return prototype.tile_height, prototype.tile_width
+  end
+  return prototype.tile_width, prototype.tile_height
+end
+
 -- The agent's entity covering a tile, or nil.
 function arena.entity_at(x, y)
   return arena.entities({ { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } })[1]
@@ -169,12 +186,13 @@ local function describe(entity)
       add_contents(items, entity.get_transport_line(line).get_contents())
     end
   end
+  local x, y, width, height = arena.tiles(entity)
   return {
     name = entity.name,
-    x = math.floor(entity.position.x - entity.tile_width / 2 + 0.5),
-    y = math.floor(entity.position.y - entity.tile_height / 2 + 0.5),
-    width = entity.tile_width,
-    height = entity.tile_height,
+    x = x,
+    y = y,
+    width = width,
+    height = height,
     direction = entity.direction,
     status = status_names[entity.status],
     fuel = fuel,

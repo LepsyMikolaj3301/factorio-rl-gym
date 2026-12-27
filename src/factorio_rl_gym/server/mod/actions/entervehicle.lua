@@ -4,12 +4,14 @@ return function(arena, action)
   if character.vehicle then
     return "in a vehicle"
   end
-  if not arena.in_reach(action.x, action.y, character.prototype.enter_vehicle_distance) then
-    return "too far away"
-  end
   local vehicle = arena.entity_at(action.x, action.y)
   if not vehicle or vehicle.type ~= "car" then
     return "no vehicle there"
+  end
+  local left, top, width, height = arena.tiles(vehicle)
+  local distance = character.prototype.enter_vehicle_distance
+  if not arena.in_reach(left, top, distance, width, height) then
+    return "too far away"
   end
   vehicle.set_driver(character)
 end

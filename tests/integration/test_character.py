@@ -21,6 +21,7 @@ from factorio_rl_gym.game import (
     RemoveTile,
     ResourcePatch,
     Scene,
+    SetRecipe,
     Shoot,
     Take,
     View,
@@ -114,6 +115,22 @@ def test_reach(game):
     do(game, Walk(Direction.WEST), 10)
     for action in [Take(15, 5), Remove(15, 5), CopySettings(5, 12, 15, 5)]:
         assert_rejected(game, action, "too far away")
+
+
+def test_the_nearest_tile_of_an_entity_must_be_in_reach(game):
+    start(game, at=(20, 12), oil_refinery=2, boiler=1, coal=5, car=1)
+    do(game, Place("oil-refinery", 6, 10))  # covers columns 6 to 10
+    do(game, SetRecipe(6, 10, "basic-oil-processing"))
+    assert_rejected(game, PlaceTile("landfill", 10, 12), "not in inventory")
+    assert_rejected(game, PlaceTile("landfill", 9, 12), "too far away")
+    assert_rejected(game, Place("oil-refinery", 5, 16), "too far away")
+    # Turned, a boiler is two tiles wide and three high.
+    assert_rejected(game, Place("boiler", 8, 11, Direction.EAST), "too far away")
+    do(game, Remove(6, 10))
+    do(game, Place("boiler", 9, 11, Direction.EAST))
+    do(game, Insert("coal", 5, 9, 11))
+    do(game, Place("car", 16, 12))
+    do(game, EnterVehicle(16, 12))  # only its second column is near enough
 
 
 def test_custom_actions_can_check_the_reach(game):
