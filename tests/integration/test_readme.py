@@ -1,6 +1,8 @@
-"""The README example works on a real server."""
+"""The README examples work on a real server."""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +22,22 @@ def readme_example(marker: str) -> str:
     return example
 
 
+def test_the_quick_start_runs_as_a_script(tmp_path):
+    script = tmp_path / "train.py"
+    # Spawned processes import the script again, as on macOS and Windows.
+    spawn = "import multiprocessing\nmultiprocessing.set_start_method('spawn', force=True)\n"
+    script.write_text(spawn + readme_example("envs.timings"))
+    result = subprocess.run(
+        [sys.executable, script], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert "steps_per_second" in result.stdout
+
+
 def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
     namespace: dict[str, Any] = {}
     exec(readme_example("(Task)"), namespace)
+    exec(readme_example("def make_env"), namespace)
     env = namespace["make_env"](live_server.port)
     check_env(env.unwrapped, skip_render_check=True)
 

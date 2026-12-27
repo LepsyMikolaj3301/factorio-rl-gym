@@ -11,20 +11,21 @@ world, what the agent sees and does, and what it is rewarded for.
 pip install factorio-rl-gym   # or: uv add factorio-rl-gym
 ```
 
-You also need [Docker](https://docs.docker.com/engine/install/). The first `factorio-rl-gym start`
-downloads the server image (about 0.5 GB). The package contains the mod and mounts it into the
+You also need [Docker](https://docs.docker.com/engine/install/), but not Factorio itself. The first
+run downloads the server image (about 0.5 GB). The package contains the mod and mounts it into the
 [`factoriotools/factorio`](https://hub.docker.com/r/factoriotools/factorio) image, so there is no
 separate image to install or keep in step.
 
-## Defining a task
+## Quick start
 
-This agent decides when to put more coal into a furnace:
+This script plays four games in parallel with random actions. The agent decides when to put more
+coal into a furnace:
 
 ```python
 import gymnasium
 import numpy as np
 
-from factorio_rl_gym import FactorioEnv, Game, Task, connect
+from factorio_rl_gym import Task, make_vec
 from factorio_rl_gym.game import Insert, Place, Scene
 
 
@@ -47,14 +48,39 @@ class KeepFurnaceBurning(Task):
         return -1.0 if rejected else float(self.observe(after)[1] > 0)
 
 
-def make_env(port=27000):
-    env = FactorioEnv(Game(connect(port)), KeepFurnaceBurning(), ticks_per_step=60)
-    return gymnasium.wrappers.TimeLimit(env, max_episode_steps=200)
+if __name__ == "__main__":
+    envs = make_vec(KeepFurnaceBurning, num_envs=4, ticks_per_step=60, max_episode_steps=200)
+    observations, infos = envs.reset(seed=0)
+    for _ in range(500):
+        actions = envs.action_space.sample()  # your model goes here
+        observations, rewards, terminated, truncated, infos = envs.step(actions)
+    print(envs.timings)
+    envs.close()
 ```
 
-`make_env()` returns a regular Gymnasium environment. Each step runs an exact number of game
-ticks, and the same seed and actions always give the same episode. A task can also end episodes
-(`terminated`) and mask actions (`action_mask`).
+`make_vec` starts one Factorio server per environment on free ports, which takes a few seconds, and
+returns a regular Gymnasium
+[vector environment](https://gymnasium.farama.org/api/vector/): `step` takes one action per game,
+runs all games at the same time and returns when the slowest is done. The games stand still between
+steps, however long the model takes. When an episode ends, the next `step` ignores that game's
+action and starts a new episode.
+
+- **Servers stop** on `envs.close()`, and also when the script ends without it, by an exception or
+  by Ctrl-C. Other running servers are left alone. If Python itself is killed (`kill`, a closed
+  terminal), they stay; `factorio-rl-gym stop` removes all servers of this package.
+- **`if __name__ == "__main__":`** is required on macOS and Windows, and on Linux from Python 3.14.
+  Each environment runs in its own process, which there imports your script again.
+- **Errors** in a task or a game are raised by `step` or `reset`, with the worker's traceback on
+  stderr. Close the environments afterwards. A game that hangs fails after a minute.
+- Only Linux is tested. macOS and Windows should work through Docker Desktop, but nobody has checked.
+
+## Defining a task
+
+A task is a subclass of `Task`, like the one above. Each step applies one action and then runs
+exactly `ticks_per_step` game ticks (60 are one second of game time). The same seed and actions
+always give the same episode. A task can also end episodes (`terminated`) and mask actions
+(`action_mask`). If it needs arguments, pass `make_vec` a function that creates it, such as
+`functools.partial(MyTask, size=16)`.
 
 ### Seeing the map
 
@@ -92,32 +118,80 @@ An unknown name fails at reset.
 
 With `Game`, pass the view to `game.reset(scene, view)`. It applies until the next reset.
 
-### Running in parallel
+## Training speed
 
-Several environments run in parallel with one server each:
+`envs.timings` shows where the time of the last 1000 steps went:
 
-```python
-from functools import partial
-
-if __name__ == "__main__":
-    envs = gymnasium.vector.AsyncVectorEnv([partial(make_env, 27000 + i) for i in range(4)])
+```
+Timings(model_ms=1.9, games_ms=4.8, steps_per_second=590.2)
 ```
 
-## Servers
+- `model_ms` is the median time between a step returning and the next one starting. It includes
+  everything your loop does there, not only the forward pass.
+- `games_ms` is the median time inside `step`, so the slowest game and about 1 ms of overhead.
+- `steps_per_second` counts the steps of all games and includes training updates, which the medians
+  leave out as long as most steps have none. This is the number to maximize.
 
-Environments talk to headless Factorio servers running in Docker, one server per environment:
+GPU work can be asynchronous: PyTorch and JAX return before a result is ready, and the wait shows up
+where the result is first used. For a forward pass that is before `step`, when the actions are
+converted, so it counts as model time. A training update may still run during the next `step`, and
+its remaining time then appears after that step.
+
+**`num_envs`**: all games share one forward pass, so more games are nearly free for the model, but
+each needs about one CPU core while it runs. Start with the number of physical cores. On a 4-core
+laptop, steps of 60 ticks in a small world run at about 300 per second with one game, 750 with four
+and 800 with eight.
+
+**`ticks_per_step`** decides how often the agent acts, so it is part of the task: changing it changes
+what the agent can learn. In a small world a tick takes about 0.03 ms, so below about 40 ticks a step
+is mostly overhead, and longer steps simulate more game time per second.
+
+## One environment, or another library
+
+`make_vec` manages servers for you. To do it yourself, start them and connect an environment to each
+port:
+
+```python
+from factorio_rl_gym import FactorioEnv, Game, connect
+
+
+def make_env(port=27000):
+    env = FactorioEnv(Game(connect(port)), KeepFurnaceBurning(), ticks_per_step=60)
+    return gymnasium.wrappers.TimeLimit(env, max_episode_steps=200)
+```
 
 ```bash
 factorio-rl-gym start -n 4   # ports 27000-27003, reachable from this machine only
 factorio-rl-gym list
-factorio-rl-gym stop         # removes all of them
+factorio-rl-gym stop         # removes all servers, including those of a running make_vec
 ```
 
-You do not need to own Factorio for this. The servers run without the Space Age expansion.
+`start_servers` and `stop_servers` in `factorio_rl_gym.servers` do the same from Python. The servers
+run without the Space Age expansion.
 
-Each server uses about one CPU core while it runs, so more servers than physical cores add little.
-On a 4-core laptop, steps of 60 ticks in a small world run at about 250 per second with one server,
-750 with four and 900 with eight.
+### Stable-Baselines3
+
+[Stable-Baselines3](https://stable-baselines3.readthedocs.io/en/master/guide/vec_envs.html) has its
+own vector environments and does not accept Gymnasium's, so it needs `make_env` from above (checked
+with version 2.9):
+
+```python
+from functools import partial
+
+from stable_baselines3 import PPO
+from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
+
+from factorio_rl_gym.servers import start_servers, stop_servers
+
+if __name__ == "__main__":
+    servers = start_servers(4)
+    try:
+        envs = VecMonitor(SubprocVecEnv([partial(make_env, server.port) for server in servers]))
+        PPO("MlpPolicy", envs).learn(100_000)
+        envs.close()
+    finally:
+        stop_servers(servers)
+```
 
 ## Controlling the game
 
