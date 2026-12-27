@@ -1,6 +1,8 @@
 -- The square play area: tiles (0, 0) to (size - 1, size - 1) of a separate, empty surface.
 -- Entities are addressed by their top-left tile, or any tile they cover.
 
+local body = require("body")
+
 local arena = {}
 
 local SURFACE = "rl-gym"
@@ -36,9 +38,27 @@ function arena.tick()
   return game.tick - storage.started_at
 end
 
--- What the agent carries.
+-- The agent's body, or nil if the scene has none or it has died.
+function arena.character()
+  local character = storage.character
+  return character and character.valid and character or nil
+end
+
+-- What the agent carries. Once its body has died, this is an inventory without slots.
 function arena.inventory()
-  return storage.inventory
+  local character = arena.character()
+  return character and character.get_main_inventory() or storage.inventory
+end
+
+-- Whether the agent's body is at most `distance`, by default its reach, from the middle of a tile.
+-- Without a body the agent reaches everything.
+function arena.in_reach(x, y, distance)
+  local character = arena.character()
+  if not character then
+    return true
+  end
+  local dx, dy = x + 0.5 - character.position.x, y + 0.5 - character.position.y
+  return dx * dx + dy * dy <= (distance or character.reach_distance) ^ 2
 end
 
 -- Brings back the checkerboard of lab tiles wherever something else, such as water, was laid.
@@ -84,18 +104,23 @@ function arena.reset(scene)
   -- Unlocks everything without the productivity and speed bonuses that research would add.
   arena.force().enable_all_recipes()
 
+  storage.size = size
+  local at = scene.character
+  if at and not arena.contains(at[1], at[2], 1, 1) then
+    error("the character is outside the arena")
+  end
+  body.reset(surface, arena.force(), at)
   if storage.inventory then
     storage.inventory.destroy()
   end
-  storage.inventory = game.create_inventory(200)
+  storage.inventory = game.create_inventory(at and 0 or 200)
   for name, count in pairs(scene.inventory) do
-    local inserted = storage.inventory.insert({ name = name, count = count })
+    local inserted = arena.inventory().insert({ name = name, count = count })
     if inserted < count then
       error("starting inventory does not fit: " .. name)
     end
   end
 
-  storage.size = size
   storage.started_at = game.tick
 end
 
@@ -103,13 +128,21 @@ function arena.contains(left, top, width, height)
   return left >= 0 and top >= 0 and left + width <= storage.size and top + height <= storage.size
 end
 
+-- The agent's entities in `area`, by default everywhere, without its body.
+function arena.entities(area)
+  local found = arena.surface().find_entities_filtered({ area = area, force = arena.force() })
+  for index = 1, storage.character and #found or 0 do
+    if found[index] == storage.character then
+      table.remove(found, index)
+      break
+    end
+  end
+  return found
+end
+
 -- The agent's entity covering a tile, or nil.
 function arena.entity_at(x, y)
-  return arena.surface().find_entities_filtered({
-    area = { { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } },
-    force = arena.force(),
-    limit = 1,
-  })[1]
+  return arena.entities({ { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } })[1]
 end
 
 local function add_contents(total, contents)
@@ -148,7 +181,7 @@ end
 
 local function entities()
   local described = {}
-  for _, entity in pairs(arena.surface().find_entities_filtered({ force = arena.force() })) do
+  for _, entity in pairs(arena.entities()) do
     described[#described + 1] = describe(entity)
   end
   return described
@@ -203,10 +236,11 @@ end
 function arena.state()
   local view = storage.view
   local inventory = {}
-  add_contents(inventory, storage.inventory.get_contents())
+  add_contents(inventory, arena.inventory().get_contents())
   return {
     tick = arena.tick(),
     inventory = inventory,
+    character = body.describe(),
     entities = view.entities and entities() or nil,
     map = #view.map > 0 and map(view.map) or nil,
     produced = arena.force().get_item_production_statistics(arena.surface()).input_counts,

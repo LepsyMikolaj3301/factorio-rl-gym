@@ -1,0 +1,185 @@
+"""Tests of the agent's body in the world, against a real server."""
+
+import pytest
+
+from factorio_rl_gym.game import (
+    Action,
+    CopySettings,
+    Direction,
+    Game,
+    GameError,
+    Mine,
+    Place,
+    PlaceTile,
+    Remove,
+    RemoveTile,
+    ResourcePatch,
+    Scene,
+    Take,
+    View,
+    Walk,
+)
+
+pytestmark = pytest.mark.live
+
+SIZE = 24
+CHEST = "wooden-chest"
+
+
+@pytest.fixture
+def game(live_server):
+    game = Game(live_server.connect())
+    yield game
+    game.close()
+
+
+def start(game, at=(5, 5), resources=(), lua=None, view=None, **inventory):
+    items = {name.replace("_", "-"): count for name, count in inventory.items()}
+    scene = Scene(SIZE, resources=resources, inventory=items, lua=lua, character=at)
+    return game.reset(scene, view)
+
+
+def do(game, action, ticks=0):
+    state, rejected = game.step(action, ticks)
+    assert rejected is None
+    return state
+
+
+def assert_rejected(game, action, reason):
+    before, _ = game.step(None, 0)
+    assert game.step(action, 0) == (before, reason)
+
+
+def position(state):
+    return state.character.x, state.character.y
+
+
+def enemy(x, y, name="small-worm-turret"):
+    """Lua that creates an enemy which only stands there."""
+    return f"""
+      local enemy = arena.surface().create_entity({{
+        name = "{name}", position = {{ {x}, {y} }}, force = "enemy",
+      }})
+      enemy.active = false
+    """
+
+
+def enemy_health(game):
+    """Health of all enemies by column."""
+    return game.run_lua("""
+      local health = {}
+      for _, e in pairs(arena.surface().find_entities_filtered({ force = "enemy" })) do
+        health[tostring(math.floor(e.position.x))] = e.health
+      end
+      return health
+    """)
+
+
+# The body, its reach and its death
+
+
+def test_a_body_is_not_an_entity_and_shows_on_the_map(game):
+    state = start(game, at=(3, 4), view=View(map=["character"]), coal=5)
+    assert (position(state), state.character.health) == ((3.5, 4.5), 250)
+    assert (state.entities, state.inventory, state.map[4, 3]) == ([], {"coal": 5}, 1)
+    assert game.step(Remove(3, 4), 0)[1] == "nothing there"
+
+
+def test_a_character_carries_as_much_as_in_the_game(game):
+    start(game, coal=80 * 50)
+    with pytest.raises(GameError, match="starting inventory does not fit"):
+        start(game, coal=80 * 50 + 1)
+
+
+def test_a_character_must_start_inside(game):
+    with pytest.raises(GameError, match="outside the arena"):
+        start(game, at=(SIZE, 0))
+
+
+def test_reach(game):
+    chest = Place(CHEST, 15, 5)
+    start(game, at=(5, 5), resources=[ResourcePatch("iron-ore", 7, 5, 2, 1)], wooden_chest=2)
+    do(game, chest)
+    do(game, Place(CHEST, 5, 12))
+    assert_rejected(game, Place(CHEST, 16, 5), "too far away")
+    do(game, Mine(7, 5))
+    assert_rejected(game, Mine(8, 5), "too far away")
+    do(game, Walk(Direction.WEST), 10)
+    for action in [Take(15, 5), Remove(15, 5), CopySettings(5, 12, 15, 5)]:
+        assert_rejected(game, action, "too far away")
+
+
+def test_custom_actions_can_check_the_reach(game):
+    class Look(Action):
+        lua = "return function(arena) return tostring(arena.in_reach(20, 5)) end"
+
+    start(game)
+    assert game.step(Look(), 0)[1] == "false"
+    game.reset(Scene(SIZE))
+    assert game.step(Look(), 0)[1] == "true"
+
+
+def test_the_body_blocks_buildings_but_not_belts(game):
+    start(game, wooden_chest=1, transport_belt=1, fast_transport_belt=1, landfill=1)
+    assert_rejected(game, Place(CHEST, 5, 5), "blocked")
+    do(game, Place("transport-belt", 5, 5))
+    # Uses a temporary character, and must not count what the agent carries as part of the belt.
+    game.run_lua('while arena.inventory().insert("coal") > 0 do end')
+    game.run_lua('arena.inventory().remove({ name = "coal", count = 50 })')
+    state = do(game, Place("fast-transport-belt", 5, 5, replace=True))
+    assert [entity.name for entity in state.entities] == ["fast-transport-belt"]
+    assert state.inventory["transport-belt"] == 1
+    assert state.character is not None
+
+
+def test_landfill_stays_under_the_feet(game):
+    water = """return function(arena)
+      arena.surface().set_tiles({ { name = "water", position = { 6, 5 } } })
+    end"""
+    start(game, lua=water, landfill=1)
+    do(game, PlaceTile("landfill", 6, 5))
+    do(game, Walk(Direction.EAST), 7)
+    assert_rejected(game, RemoveTile(6, 5), "blocked")
+    do(game, Walk(Direction.EAST), 7)
+    do(game, RemoveTile(6, 5))
+
+
+def test_without_a_body_its_actions_raise(game):
+    game.reset(Scene(SIZE))
+    with pytest.raises(GameError, match="Walk needs a scene with a character"):
+        game.step(Walk(Direction.EAST), 0)
+
+
+# Walking
+
+
+def test_walking_has_the_speed_of_the_game_and_ends_with_the_step(game):
+    start(game)
+    assert position(do(game, Walk(Direction.EAST), 60)) == pytest.approx(
+        (5.5 + 60 * 0.15, 5.5), abs=0.1
+    )
+    before = position(game.step(None, 0)[0])
+    assert position(game.step(None, 60)[0]) == before
+    x, y = position(do(game, Walk(Direction.SOUTHWEST), 60))
+    assert (x < before[0] - 5, y > before[1] + 5) == (True, True)
+
+
+def test_buildings_stop_a_walk(game):
+    start(game, stone_wall=5)
+    for y in range(3, 8):
+        do(game, Place("stone-wall", 8, y))
+    x, y = position(do(game, Walk(Direction.EAST), 120))
+    assert (x, y) == (pytest.approx(8, abs=0.1), 5.5)
+
+
+@pytest.mark.parametrize("ticks", [1, 300])
+def test_the_edge_stops_a_walk(game, ticks):
+    corners = {
+        Direction.NORTHWEST: (0.5, 0.5),
+        Direction.NORTHEAST: (SIZE - 0.5, 0.5),
+        Direction.SOUTHEAST: (SIZE - 0.5, SIZE - 0.5),
+        Direction.SOUTHWEST: (0.5, SIZE - 0.5),
+    }
+    for direction, corner in corners.items():
+        start(game, at=(int(corner[0]), int(corner[1])) if ticks == 1 else (12, 12))
+        assert position(do(game, Walk(direction), ticks)) == corner

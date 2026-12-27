@@ -4,12 +4,8 @@ local items = require("items")
 -- All items that could come out of what covers a rectangle of tiles.
 local function contents(arena, x, y, width, height)
   local list = {}
-  for _, entity in
-    pairs(arena.surface().find_entities_filtered({
-      area = { { x + 0.1, y + 0.1 }, { x + width - 0.1, y + height - 0.1 } },
-      force = arena.force(),
-    }))
-  do
+  local area = { { x + 0.1, y + 0.1 }, { x + width - 0.1, y + height - 0.1 } }
+  for _, entity in pairs(arena.entities(area)) do
     for _, item in pairs(items.of(entity)) do
       list[#list + 1] = item
     end

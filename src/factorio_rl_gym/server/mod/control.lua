@@ -4,6 +4,7 @@
 -- exact number of ticks; `observe` returns the state once those ticks are done.
 
 local arena = require("arena")
+local body = require("body")
 local custom = require("custom")
 
 -- Each file in actions/ handles one built-in action. A handler gets (arena, action) and returns
@@ -24,6 +25,12 @@ local actions = {
   setsplitter = require("actions.setsplitter"),
   setwire = require("actions.setwire"),
   take = require("actions.take"),
+}
+
+-- The same for actions that the agent does with its body, so the scene needs a character. What they
+-- start, such as walking, ends with the step.
+local body_actions = {
+  walk = require("actions.walk"),
 }
 
 -- The server loop keeps spinning at game.speed even while paused. Slowing it down between steps
@@ -56,18 +63,41 @@ function operations.reset(request)
   return { error = custom.failure }
 end
 
+-- Applies an action and returns why it was rejected, or nil.
+local function act(action)
+  local character = arena.character()
+  if storage.character and not character then
+    return "dead"
+  end
+  local fields, handler = action.fields, nil
+  if action.lua then
+    handler = custom.handler(action.name .. ".lua", action.lua)
+  elseif body_actions[action.name:lower()] then
+    handler = character and body_actions[action.name:lower()]
+      or error(action.name .. " needs a scene with a character", 0)
+  else
+    handler = actions[action.name:lower()] or error("unknown action: " .. action.name)
+    local reach = character and action.name == "Mine" and character.resource_reach_distance or nil
+    if
+      not arena.in_reach(fields.x, fields.y, reach)
+      or fields.to_x and not arena.in_reach(fields.to_x, fields.to_y)
+    then
+      return "too far away"
+    end
+  end
+  return handler(arena, fields)
+end
+
 function operations.step(request)
   if custom.failure then
     return { error = custom.failure }
   end
+  body.stop()
   local action = request.action
   local rejected
   if action then
     local name = action.name .. ".lua"
-    local handler = action.lua and custom.handler(name, action.lua)
-      or actions[action.name:lower()]
-      or error("unknown action: " .. action.name)
-    rejected = custom.checked(name, handler(arena, action.fields))
+    rejected = custom.checked(name, act(action))
     if rejected ~= nil and type(rejected) ~= "string" then
       error(name .. " must return nothing, or a string if the action is rejected", 0)
     end
