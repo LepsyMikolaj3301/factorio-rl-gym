@@ -8,7 +8,7 @@ import gymnasium
 import numpy as np
 import pytest
 
-from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Action, Game, GameError, Scene, View
 
 pytestmark = pytest.mark.live
@@ -243,7 +243,7 @@ class BuildWalls(Task[Any, Any]):
 
 
 def test_custom_lua_works_in_worker_processes():
-    envs = make_vec(BuildWalls, num_envs=2, ticks_per_step=1)
+    envs = start_envs(BuildWalls, num_envs=2, ticks_per_step=1)
     first, _ = envs.reset(seed=3)
     observations, rewards, *_ = envs.step(np.array([1, 2]))
     assert rewards.tolist() == [1, 1]

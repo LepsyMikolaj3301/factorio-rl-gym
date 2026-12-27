@@ -6,7 +6,7 @@ import gymnasium
 import numpy as np
 import pytest
 
-from factorio_rl_gym import Task, make_vec
+from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Insert, Place, Scene, View
 
 pytestmark = pytest.mark.live
@@ -36,7 +36,7 @@ class LightFurnace(Task[Any, Any]):
 
 
 def test_q_learning_solves_a_task_in_parallel():
-    envs = make_vec(LightFurnace, num_envs=2, ticks_per_step=10, max_episode_steps=20)
+    envs = start_envs(LightFurnace, num_envs=2, ticks_per_step=10, max_episode_steps=20)
     rng = np.random.default_rng(0)
     values = np.zeros((3, 3))
 
