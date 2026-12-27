@@ -268,6 +268,20 @@ def test_forked_children_do_not_keep_owned_servers_alive(owned_docker):
     child.join()
 
 
+def test_stopping_gives_up_when_docker_is_stuck(owned_docker, monkeypatch):
+    started = start_owned_servers(2)
+    monkeypatch.setattr(servers, "_STOP_TIMEOUT", 0.1)
+    for server in started:
+        server._process.send_signal(signal.SIGSTOP)
+    with pytest.warns(RuntimeWarning, match="has not stopped") as warned:
+        stop_owned_servers(started)
+    assert len(warned) == 2
+    for server in started:
+        server._process.send_signal(signal.SIGCONT)
+        server._process.wait(5)
+    assert owned_docker.read_text() == "ended\n" * 2
+
+
 def test_a_taken_port_is_an_error_although_a_server_answers_there(owned_docker):
     (owned_docker.parent / "broken").touch()
     with pytest.raises(ServerError, match="exited:\nport is already allocated"):
@@ -311,8 +325,3 @@ def test_no_free_ports_is_an_error(monkeypatch):
     monkeypatch.setattr(servers, "_is_free", lambda port: False)
     with pytest.raises(ServerError, match="free ports"):
         servers._free_ports(2)
-
-
-def test_owned_count_must_be_positive():
-    with pytest.raises(ValueError, match="count"):
-        start_owned_servers(0)

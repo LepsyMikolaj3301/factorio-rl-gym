@@ -9,7 +9,9 @@ import subprocess
 import tempfile
 import threading
 import time
+import warnings
 import weakref
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +31,8 @@ DEFAULT_PORT = 27000
 RCON_PASSWORD = "factorio"
 
 _SERVER_DIR = Path(__file__).parent / "server"
+#: Stopping takes about a second, so after this long Docker itself must be stuck.
+_STOP_TIMEOUT = 10.0
 
 
 class ServerError(RuntimeError):
@@ -45,6 +49,10 @@ class Server:
     def connect(self, timeout: float = 30.0) -> RCONClient:
         """Open a new RCON connection."""
         return connect(self.port, timeout)
+
+    def _raise_if_exited(self) -> None:
+        if (log := self._crash_log()) is not None:
+            raise ServerError(f"{self.name} exited:\n{log}")
 
     def _crash_log(self) -> str | None:
         """Return the end of the log if the server is no longer running."""
@@ -112,10 +120,8 @@ def start_servers(
 
     If any server fails, all servers started by this call are removed again.
     """
-    if count < 1:
-        raise ValueError("count must be at least 1")
+    _prepare(count)
     servers = [Server(f"{LABEL}-{port}", port) for port in range(first_port, first_port + count)]
-    _pull_image()
     # Only these are removed on failure: a refused name may belong to a server already running.
     created: list[Server] = []
     failed = threading.Event()
@@ -132,9 +138,7 @@ def start_servers(
         # Leaving the pool waits for calls in flight, so `created` is complete before the cleanup.
         with ThreadPoolExecutor() as pool:
             list(pool.map(start, servers))
-        deadline = time.monotonic() + ready_timeout
-        for server in servers:
-            _wait_until_ready(server, deadline)
+        _wait_until_ready(servers, ready_timeout)
     except BaseException:
         failed.set()  # before the cleanup, so that no container is missed by both
         stop_servers(created)
@@ -144,27 +148,24 @@ def start_servers(
 
 def start_owned_servers(count: int, ready_timeout: float = 120.0) -> list[OwnedServer]:
     """Start servers on free ports that end with this process, however it ends."""
-    if count < 1:
-        raise ValueError("count must be at least 1")
     # Starting the workers would fail with the same advice, but only after starting more servers.
     if getattr(multiprocessing.current_process(), "_inheriting", False):
         raise RuntimeError(
             "a worker process imported your script and reached the code that starts servers; "
             'put that code under `if __name__ == "__main__":`'
         )
+    _prepare(count)
     first_port = _free_ports(count)
-    _pull_image()
     servers: list[OwnedServer] = []
     try:
         for port in range(first_port, first_port + count):
             servers.append(_run_owned(Server(f"{LABEL}-{port}", port)))
-        deadline = time.monotonic() + ready_timeout
         for server in servers:
             # Without this line docker failed, and the port may lead to somebody else's server.
             if not server._started.readline():
                 server._process.wait()
-                raise ServerError(f"{server.name} exited:\n{server._crash_log()}")
-            _wait_until_ready(server, deadline)
+                server._raise_if_exited()
+        _wait_until_ready(servers, ready_timeout)
     except BaseException:
         stop_owned_servers(servers)
         raise
@@ -207,15 +208,28 @@ def _run_owned(server: Server) -> OwnedServer:
 
 
 def stop_owned_servers(servers: list[OwnedServer]) -> None:
-    """Stop ``servers`` and wait until their containers are removed."""
+    """Stop ``servers`` and wait until their containers are removed.
+
+    If Docker is stuck, this warns and returns: the servers stop once it responds again.
+    """
     for server in servers:
         server._lifeline.close()
+    deadline = time.monotonic() + _STOP_TIMEOUT
     for server in servers:
-        server._process.wait()
+        try:
+            server._process.wait(max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            # Not an exception, which would hide the error that made the caller stop the servers.
+            warnings.warn(f"Docker has not stopped {server.name} yet", RuntimeWarning, stacklevel=2)
 
 
-def _pull_image() -> None:
-    """Download the image if it is missing, before any thread could be stuck waiting for it."""
+def _prepare(count: int) -> None:
+    """Check ``count`` and download the image if it is missing.
+
+    Doing this first keeps the threads of ``start_servers`` from being stuck in a long download.
+    """
+    if count < 1:
+        raise ValueError("count must be at least 1")
     try:
         _docker("image", "inspect", IMAGE)
     except ServerError:
@@ -243,16 +257,18 @@ def _create_args(server: Server) -> list[str]:
     ]
 
 
-def _wait_until_ready(server: Server, deadline: float) -> None:
-    while time.monotonic() < deadline:
-        try:
-            server.connect(timeout=5).close()
-            return
-        except RCONBaseError:
-            time.sleep(0.05)
-        if (log := server._crash_log()) is not None:
-            raise ServerError(f"{server.name} exited:\n{log}")
-    raise ServerError(f"{server.name} was not ready in time")
+def _wait_until_ready(servers: Sequence[Server], timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    for server in servers:
+        while True:
+            if time.monotonic() >= deadline:
+                raise ServerError(f"{server.name} was not ready in time")
+            try:
+                server.connect(timeout=5).close()
+                break
+            except RCONBaseError:
+                time.sleep(0.05)
+            server._raise_if_exited()
 
 
 def list_servers() -> list[Server]:
