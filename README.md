@@ -78,7 +78,7 @@ action and starts a new episode.
 
 A task is a subclass of `Task`, like the one above. Each step applies one action and then runs
 exactly `ticks_per_step` game ticks (60 are one second of game time). The same seed and actions
-always give the same episode. A task can also end episodes (`terminated`) and mask actions
+always give the same episode, except with units such as biters. A task can also end episodes (`terminated`) and mask actions
 (`action_mask`). If it needs arguments, pass `make_vec` a function that creates it, such as
 `functools.partial(MyTask, size=16)`.
 
@@ -117,6 +117,138 @@ An unknown name fails at reset.
 - The map takes longer the more entities and tiles it shows. 4096 tiles of ore add about 10 ms.
 
 With `Game`, pass the view to `game.reset(scene, view)`. It applies until the next reset.
+
+### Your own Lua
+
+Where the building blocks end, you can write Lua against the
+[Factorio API](https://lua-api.factorio.com/2.0.73/) and pass it as a string. It runs inside the
+existing requests, so it adds no round trips. In this task, waves of biters attack a chest, and the
+agent chooses where to strike:
+
+```python
+from dataclasses import dataclass
+
+import gymnasium
+import numpy as np
+
+from factorio_rl_gym import Task, View
+from factorio_rl_gym.game import Action, Scene
+
+
+@dataclass(frozen=True)
+class Strike(Action):
+    x: float
+    y: float
+    lua = """
+    return function(arena, action)
+      local biters = arena.surface().find_entities_filtered({
+        force = "enemy", position = { action.x, action.y }, radius = 2,
+      })
+      if #biters == 0 then
+        return "missed"
+      end
+      for _, biter in pairs(biters) do
+        biter.damage(10, arena.force())
+      end
+    end
+    """
+
+
+WAVES = """
+return function(arena, args)
+  local surface = arena.surface()
+  chest = surface.create_entity({
+    name = "steel-chest", position = { 8.5, 14.5 }, force = arena.force(),
+  })
+  arena.every(args.ticks_per_wave, function()
+    local biter = surface.create_entity({
+      name = "small-biter", position = { args.column + 0.5, 0.5 }, force = "enemy",
+    })
+    if chest.valid then
+      biter.commandable.set_command({ type = defines.command.attack, target = chest })
+    end
+  end)
+end
+"""
+
+HEALTH_AND_BITERS = """
+return function(arena)
+  local biters = {}
+  for _, biter in pairs(arena.surface().find_entities_filtered({ force = "enemy" })) do
+    table.insert(biters, { biter.position.x, biter.position.y })
+  end
+  return { health = chest.valid and chest.health or 0, biters = biters }
+end
+"""
+
+
+class DefendTheChest(Task):
+    view = View(entities=False, lua=HEALTH_AND_BITERS)
+    action_space = gymnasium.spaces.Box(0, 16, (2,), np.float32)  # where to strike
+    observation_space = gymnasium.spaces.Box(-np.inf, np.inf, (3,), np.float32)
+
+    def scene(self, rng):
+        args = {"ticks_per_wave": 120, "column": int(rng.integers(16))}
+        return Scene(size=16, lua=WAVES, lua_args=args)
+
+    def decode(self, choice):
+        return Strike(float(choice[0]), float(choice[1]))
+
+    def observe(self, state):
+        x, y = state.custom["biters"][0] if state.custom["biters"] else (0, 0)
+        return np.array([state.custom["health"], x, y], dtype=np.float32)
+
+    def reward(self, before, after, rejected):
+        return -1.0 if self.terminated(after) else 0.1
+
+    def terminated(self, state):
+        return state.custom["health"] == 0
+```
+
+Each string returns a function:
+
+- **`Action.lua`**: `function(arena, action)`, where `action` has the fields of your dataclass. It
+  returns nothing on success, or a string as the reason for a rejection.
+- **`Scene.lua`**: `function(arena, args)`, called at the end of every reset, with `Scene.lua_args`.
+- **`View.lua`**: `function(arena)`, called after every step. What it returns becomes
+  `state.custom`: numbers, text, booleans, and tables of these. An empty table arrives as `{}`, also
+  where you expect a list.
+
+They can use all of Factorio's API except `script`, and these functions:
+
+| Function | |
+|---|---|
+| `arena.surface()`, `arena.force()` | the surface with the play area, and the agent's force |
+| `arena.inventory()` | the agent's items |
+| `arena.contains(x, y, width, height)` | whether a rectangle of tiles is inside the play area |
+| `arena.entity_at(x, y)` | the agent's entity on a tile, or `nil` |
+| `arena.tick()` | game ticks since the reset |
+| `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks |
+| `arena.on(defines.events.…, handler)` | calls `handler(event)` on every such [event](https://lua-api.factorio.com/2.0.73/events.html) |
+
+**What lasts.** Global variables, such as `chest` above, are shared by all your Lua. They, the
+handlers and the loaded code are gone at the next reset, which also restores tiles, removes all
+entities on the surface and resets every force's research, evolution and statistics. Other changes
+stay until you undo them: forces you created, diplomacy, `game.map_settings`, settings of the surface
+such as `peaceful_mode`, and other surfaces. If you need them, set them in every scene.
+
+**Repeatable episodes.** Take randomness from `rng` in `scene` and pass it in `lua_args`; for random
+numbers in Lua, pass a seed to `game.create_random_generator(seed)`. `math.random` continues across
+episodes. Units such as biters do not move exactly the same in every episode, even with the same
+seed and actions.
+
+**Errors** raise `GameError` with the place, such as `Strike.lua:3: attempt to index …`. After an
+error in a scene or a handler, every step fails until the next reset. An endless loop hangs the
+server, which then has to be restarted.
+
+**Speed.** Python sends an action's Lua with every use, which takes less than 0.1 ms per
+1000 characters. Changed code therefore applies at once, and classes with the same name never mix.
+
+To try things out, for example in a notebook, `game.run_lua` runs code once and returns its result:
+
+```python
+game.run_lua("return #arena.surface().find_entities_filtered({ force = 'enemy' })")
+```
 
 ## Training speed
 
@@ -235,8 +367,8 @@ state, rejected = game.step(Insert("coal", 5, x=3, y=5), ticks=600)
 print(state.produced)  # {'iron-ore': 2, 'iron-plate': 1}
 ```
 
-Each action is one file in `server/mod/actions/`. Connecting two entities with belts, pipes or
-power poles is planned as further actions.
+You can add [actions of your own](#your-own-lua). Connecting two entities with belts, pipes or power
+poles is planned as further built-in actions.
 
 ## Development
 
