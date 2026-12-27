@@ -65,9 +65,9 @@ runs all games at the same time and returns when the slowest is done. The games 
 steps, however long the model takes. When an episode ends, the next `step` ignores that game's
 action and starts a new episode.
 
-- **Servers stop** on `envs.close()`, and also when the script ends without it, by an exception or
-  by Ctrl-C. Other running servers are left alone. If Python itself is killed (`kill`, a closed
-  terminal), they stay; `factorio-rl-gym stop` removes all servers of this package.
+- **Servers stop** on `envs.close()`, and within about a second when the script ends in any other
+  way: without `close()`, by an exception, by Ctrl-C, or when it is killed or its terminal closed.
+  Other running servers are left alone.
 - **`if __name__ == "__main__":`** is required on macOS and Windows, and on Linux from Python 3.14.
   Each environment runs in its own process, which there imports your script again.
 - **Errors** in a task or a game are raised by `step` or `reset`, with the worker's traceback on
@@ -120,7 +120,8 @@ With `Game`, pass the view to `game.reset(scene, view)`. It applies until the ne
 
 ## Training speed
 
-`envs.timings` shows where the time of the last 1000 steps went:
+`envs.timings` (`envs.unwrapped.timings` if you added a wrapper) shows where the time of the last
+1000 steps went, here with the numbers rounded:
 
 ```
 Timings(model_ms=1.9, games_ms=4.8, steps_per_second=590.2)
@@ -130,7 +131,8 @@ Timings(model_ms=1.9, games_ms=4.8, steps_per_second=590.2)
   everything your loop does there, not only the forward pass.
 - `games_ms` is the median time inside `step`, so the slowest game and about 1 ms of overhead.
 - `steps_per_second` counts the steps of all games and includes training updates, which the medians
-  leave out as long as most steps have none. This is the number to maximize.
+  leave out as long as most steps have none. This is the number to maximize. It also counts the
+  step that only starts a new episode, which matters if episodes last just a few steps.
 
 GPU work can be asynchronous: PyTorch and JAX return before a result is ready, and the wait shows up
 where the result is first used. For a forward pass that is before `step`, when the actions are
@@ -139,8 +141,8 @@ its remaining time then appears after that step.
 
 **`num_envs`**: all games share one forward pass, so more games are nearly free for the model, but
 each needs about one CPU core while it runs. Start with the number of physical cores. On a 4-core
-laptop, steps of 60 ticks in a small world run at about 300 per second with one game, 750 with four
-and 800 with eight.
+laptop, steps of 60 ticks in a small world run at roughly 300 per second with one game, 650 with four
+and 700 with eight.
 
 Or measure it with your model before training, because changing the number later changes the batch
 size:
@@ -152,8 +154,9 @@ num_envs = find_num_envs(KeepFurnaceBurning, policy, ticks_per_step=60, max_epis
 ```
 
 `policy` is a function from a batch of observations to a batch of actions, usually the forward pass.
-This starts and runs 1, 2, 4 and 8 games (`counts`) in turn, which takes about 30 seconds in all,
-and returns the number with the most steps per second. It does not include training updates.
+This runs 1, 2, 4 and 8 games in turn, which takes about 15 seconds, and returns the number with the
+most steps per second. It does not include training updates. If one of them fails, for example for
+lack of memory, the search stops with that error; pass smaller `counts`, such as `counts=(1, 2, 4)`.
 Like `make_vec`, it belongs under `if __name__ == "__main__":`.
 
 **`ticks_per_step`** decides how often the agent acts, so it is part of the task: changing it changes
@@ -180,8 +183,9 @@ factorio-rl-gym list
 factorio-rl-gym stop         # removes all servers, including those of a running make_vec
 ```
 
-`start_servers` and `stop_servers` in `factorio_rl_gym.servers` do the same from Python. The servers
-run without the Space Age expansion.
+`start_servers` and `stop_servers` in `factorio_rl_gym.servers` do the same from Python. These
+servers keep running until you stop them, also after the script that started them ends. They run
+without the Space Age expansion.
 
 ### Stable-Baselines3
 
