@@ -234,7 +234,7 @@ class Game:
         )
 
     def _call(self, operation: str, **arguments: Any) -> dict[str, Any]:
-        request = json.dumps({"operation": operation, **arguments})
+        request = json.dumps({"operation": operation, **arguments}, default=_from_numpy)
         try:
             response = self._connection.send_command(f"/rl-gym {request}")
         except RCONBaseError as error:
@@ -245,6 +245,12 @@ class Game:
         if "error" in reply:
             raise GameError(reply["error"])
         return reply
+
+
+def _from_numpy(value: Any) -> Any:
+    if isinstance(value, np.generic | np.ndarray):
+        return value.tolist()
+    raise TypeError(f"cannot send a {type(value).__name__} to the game: {value!r}")
 
 
 def _decode_map(encoded: str) -> np.ndarray:

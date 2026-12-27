@@ -211,7 +211,7 @@ class BuildWalls(Task[Any, Any]):
         )
 
     def decode(self, choice):
-        return Build("stone-wall", "wall", [int(choice), 0])
+        return Build("stone-wall", "wall", [choice, 0])
 
     def observe(self, state):
         return np.array(state.custom, np.float32)

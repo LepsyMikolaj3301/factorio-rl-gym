@@ -3,6 +3,7 @@ import json
 import zlib
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
 from factorio_rcon import RCONClosed
 
@@ -93,6 +94,16 @@ def test_custom_lua_is_sent_with_its_fields_and_its_result_is_in_the_state():
 def test_an_action_without_lua_is_refused():
     with pytest.raises(TypeError, match="Place needs a class attribute `lua`"):
         type("Place", (Action,), {})
+
+
+def test_numpy_values_are_sent_as_plain_ones():
+    connection = FakeConnection({}, {"state": STATE})
+    args = {"a": np.float32(0.5), "b": np.bool_(True), "c": np.arange(2), "d": np.int64(8)}
+    Game(connection).reset(Scene(8, lua_args=args))
+    sent = connection.requests[0]["scene"]["lua_args"]
+    assert sent == {"a": 0.5, "b": True, "c": [0, 1], "d": 8}
+    with pytest.raises(TypeError, match=r"cannot send a set to the game: \{1\}"):
+        Game(connection).reset(Scene(8, lua_args={"a": {1}}))
 
 
 def test_run_lua_returns_the_result():
