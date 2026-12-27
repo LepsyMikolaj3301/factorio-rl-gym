@@ -118,6 +118,54 @@ An unknown name fails at reset.
 
 With `Game`, pass the view to `game.reset(scene, view)`. It applies until the next reset.
 
+## Watching the agent
+
+With `render_mode="rgb_array"`, `render()` returns pictures of the games as they are now. This saves
+one at the end of every tenth episode of the first game (needs `pip install pillow`):
+
+```python
+from pathlib import Path
+
+from PIL import Image
+
+if __name__ == "__main__":
+    envs = make_vec(KeepFurnaceBurning, num_envs=4, max_episode_steps=20, render_mode="rgb_array")
+    envs.reset(seed=0)
+    Path("images").mkdir(exist_ok=True)
+    episode = 0
+    for step in range(300):
+        *_, terminated, truncated, _ = envs.step(envs.action_space.sample())
+        if terminated[0] or truncated[0]:
+            if episode % 10 == 0:
+                Image.fromarray(envs.render()[0]).save(f"images/episode-{episode}-step-{step}.png")
+            episode += 1
+    envs.close()
+```
+
+`envs.render()` returns one picture per game. To save them all, put the number of the game in the
+file name too.
+
+For videos of whole episodes, use Gymnasium's wrapper (needs `pip install moviepy`):
+
+```python
+envs = gymnasium.wrappers.vector.RecordVideo(
+    envs, "videos", record_first_only=True, episode_trigger=lambda episode: episode % 10 == 0
+)
+```
+
+A single `FactorioEnv` also takes `render_mode` and works with `gymnasium.wrappers.RecordVideo`.
+With Stable-Baselines3, record only one of the environments or give each its own folder.
+
+- The picture is a map drawn from colored rectangles, not a screenshot, which a server cannot take.
+  It shows the whole arena, whatever the task's `view` contains. Arrows show where belts, inserters
+  and drills move things; they are left out in arenas larger than 128x128.
+- Most colors are those of the game's own map: ore, water, belts, and red for enemies. Furnaces are
+  orange, chests brown, inserters green, drills turquoise, labs purple and power poles white.
+  Other buildings may share a color, and the contents of buildings are not shown.
+- Rendering costs nothing until you call `render()`, and it does not change the game. A picture takes
+  about 10 ms in a small world and 0.5 s for a 256x256 arena with 40,000 ore tiles and belts. Every
+  game draws one, also when only the first is saved.
+
 ## Training speed
 
 `envs.timings` (`envs.unwrapped.timings` if you added a wrapper) shows where the time of the last
