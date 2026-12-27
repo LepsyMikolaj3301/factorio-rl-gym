@@ -175,8 +175,8 @@ def test_take_from_a_chest(game):
 
 
 def test_arena_size_can_change(game):
-    game.reset(Scene(size=100, inventory={FURNACE: 1}))
-    assert game.step(Place(FURNACE, 98, 98), 0)[1] is None
+    game.reset(Scene(size=1000, inventory={FURNACE: 1}))
+    assert game.step(Place(FURNACE, 998, 998), 0)[1] is None
     game.reset(Scene(size=8, inventory={FURNACE: 1}))
     assert game.step(Place(FURNACE, 7, 7), 0)[1] == "outside the arena"
 
