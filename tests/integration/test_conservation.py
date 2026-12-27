@@ -259,7 +259,7 @@ def random_action(rng: np.random.Generator, state: State) -> Action:
             lambda: Craft(
                 pick(["iron-gear-wheel", "firearm-magazine", "iron-chest"]), pick([1, 9])
             ),
-            lambda: Equip(pick([*EQUIPMENT, "firearm-magazine"]), pick([None, 2])),
+            lambda: Equip(pick([*EQUIPMENT, "firearm-magazine"]), pick([None, 2, 0])),
         ]
     return pick(actions)()
 

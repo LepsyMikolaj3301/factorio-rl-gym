@@ -243,7 +243,8 @@ class Craft(Action):
 class Equip(Action):
     """Put on a gun, armour or up to ``count`` magazines, by default as many as fit.
 
-    What was there before goes to the inventory, with a gun also its ammunition.
+    What was there before goes to the inventory, with a gun also its ammunition. ``count=0`` only
+    takes the item off, also from the slots that the game fills with what the character crafts.
     """
 
     item: str

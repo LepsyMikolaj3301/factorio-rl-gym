@@ -1,4 +1,5 @@
 -- Put on a gun, ammunition or armour from the inventory. What it replaces goes to the inventory.
+-- With a `count` of 0, only take the item off.
 local items = require("items")
 
 local slots = {
@@ -9,54 +10,66 @@ local slots = {
 
 return function(arena, action)
   local character, inventory = arena.character(), arena.inventory()
-  local stack = inventory.find_item_stack(action.item)
-  if not stack or action.count and action.count < 1 then
+  local item = prototypes.item[action.item] or error("unknown item: " .. action.item)
+  local kind, count = item.type, action.count or math.huge
+  local take_off = count == 0
+  if count < 0 or not take_off and inventory.get_item_count(action.item) == 0 then
     return "not in inventory"
   end
-  local kind = stack.type
   if not slots[kind] then
     return "cannot be equipped"
   end
-  local gun = character.get_inventory(slots.gun)[1]
-  -- There are three slots for guns, each with one for its ammunition. Only the first is used.
-  local ammo = character.get_inventory(slots.ammo)[1]
-  local slot = character.get_inventory(slots[kind])[1]
-  if kind == "ammo" and not gun.valid_for_read then
-    return "no gun"
-  elseif kind == "ammo" and not slot.can_set_stack({ name = action.item }) then
-    return "does not fit the gun"
-  end
-
-  local replaced = { slot, kind == "gun" and ammo or nil }
-  local list = {}
-  for _, old in pairs(replaced) do
-    if old.valid_for_read then
-      list[#list + 1] = { name = old.name, count = old.count }
-      -- Some armour adds slots to the inventory. What is in them would fall to the ground.
-      local bonus = kind == "armor" and old.prototype.get_inventory_size_bonus() or 0
-      if bonus > 0 and inventory.count_empty_stacks() <= bonus then
-        return "inventory full"
-      end
+  local worn = character.get_inventory(slots[kind])
+  -- There are three slots for guns, each with one for its ammunition. This uses only the first, but
+  -- the game puts what the character crafts into all of them.
+  local guns = character.get_inventory(slots.gun)
+  local ammo = character.get_inventory(slots.ammo)
+  local slot = worn[1]
+  if not take_off and kind == "ammo" then
+    if not guns[1].valid_for_read then
+      return "no gun"
+    elseif not slot.can_set_stack({ name = action.item }) then
+      return "does not fit the gun"
     end
   end
-  if not items.fit(list) then
+
+  local removed, list = {}, {}
+  local function remove(stack)
+    if stack.valid_for_read then
+      removed[#removed + 1] = stack
+      list[#list + 1] = { name = stack.name, count = stack.count }
+    end
+  end
+  for index = 1, take_off and #worn or 1 do
+    local stack = worn[index]
+    if not take_off or stack.valid_for_read and stack.name == action.item then
+      if kind == "gun" then -- first, because a gun cannot be changed while it is loaded
+        remove(ammo[index])
+      end
+      remove(stack)
+    end
+  end
+  if take_off and #removed == 0 then
+    return "not equipped"
+  end
+  -- Some armour adds slots to the inventory. What is in them would fall to the ground.
+  local bonus = kind == "armor" and slot.valid_for_read and slot.prototype.get_inventory_size_bonus()
+  if bonus and bonus > 0 and inventory.count_empty_stacks() <= bonus or not items.fit(list) then
     return "inventory full"
   end
-  for index = #replaced, 1, -1 do -- a gun cannot be changed while it is loaded
-    if replaced[index].valid_for_read then
-      items.move(replaced[index], replaced[index].count, arena.inventory())
-    end
+  for _, stack in ipairs(removed) do
+    items.move(stack, stack.count, arena.inventory())
   end
 
-  local left = kind == "ammo" and (action.count or math.huge) or 1
+  local left = kind == "ammo" and count or math.min(count, 1)
   while left > 0 do
-    stack = arena.inventory().find_item_stack(action.item)
-    local room = prototypes.item[action.item].stack_size - (slot.valid_for_read and slot.count or 0)
+    local stack = arena.inventory().find_item_stack(action.item)
+    local room = item.stack_size - (slot.valid_for_read and slot.count or 0)
     if not stack or room == 0 then
       break
     end
-    local count = math.min(left, room, stack.count)
-    slot.transfer_stack(stack, count)
-    left = left - count
+    local moved = math.min(left, room, stack.count)
+    slot.transfer_stack(stack, moved)
+    left = left - moved
   end
 end

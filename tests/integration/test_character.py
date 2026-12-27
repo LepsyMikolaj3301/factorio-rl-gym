@@ -285,7 +285,33 @@ def test_equipping_moves_items_between_the_inventory_and_the_body(game):
     assert do(game, Equip("modular-armor")).character.equipment["modular-armor"] == 1
     # This armour adds ten slots. Without it, what is in them would fall to the ground.
     game.run_lua('while arena.inventory().insert("coal") > 0 do end')
-    assert_rejected(game, Equip("light-armor"), "inventory full")
+    game.run_lua('arena.inventory().remove({ name = "coal", count = 5 * 50 })')
+    for action in [Equip("light-armor"), Equip("modular-armor", 0)]:
+        assert_rejected(game, action, "inventory full")
+
+
+def test_what_equipping_replaces_must_fit_in_the_inventory(game):
+    start(game, submachine_gun=1, shotgun=2, firearm_magazine=5)
+    do(game, Equip("submachine-gun"))
+    do(game, Equip("firearm-magazine"))
+    game.run_lua('while arena.inventory().insert("coal") > 0 do end')
+    assert_rejected(game, Equip("shotgun"), "inventory full")
+
+
+def test_crafted_ammunition_can_be_taken_off_for_a_turret(game):
+    start(game, submachine_gun=2, iron_plate=100, copper_plate=50, gun_turret=1)
+    do(game, Equip("submachine-gun"))
+    # The game puts these into the slots of the body.
+    do(game, Craft("submachine-gun"), 1200)
+    state = do(game, Craft("firearm-magazine", 3), 200)
+    assert state.character.equipment == {"submachine-gun": 2, "firearm-magazine": 3}
+    state = do(game, Equip("firearm-magazine", 0))
+    assert state.inventory["firearm-magazine"] == 3
+    do(game, Place("gun-turret", 7, 5))
+    do(game, Insert("firearm-magazine", 3, 7, 5))
+    state = do(game, Equip("submachine-gun", 0))
+    assert (state.inventory["submachine-gun"], state.character.equipment) == (3, {})
+    assert_rejected(game, Equip("submachine-gun", 0), "not equipped")
 
 
 def test_shooting_uses_ammunition_and_hits_the_enemy_nearest_to_the_target(game):
