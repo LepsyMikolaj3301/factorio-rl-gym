@@ -4,6 +4,7 @@
 -- exact number of ticks; `observe` returns the state once those ticks are done.
 
 local arena = require("arena")
+local render = require("render")
 
 -- Each file in actions/ handles one action type. A handler gets (arena, action) and returns
 -- nothing on success, or a message explaining why the game does not allow the action.
@@ -53,6 +54,10 @@ function operations.observe()
   end
   game.speed = IDLE_SPEED
   return { state = arena.state() }
+end
+
+function operations.render()
+  return render(arena)
 end
 
 commands.add_command("rl-gym", "Used by the factorio-rl-gym Python package.", function(event)

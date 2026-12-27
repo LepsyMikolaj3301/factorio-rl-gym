@@ -13,6 +13,8 @@ from typing import Any, Protocol
 import numpy as np
 from factorio_rcon import RCONBaseError
 
+from factorio_rl_gym.render import draw
+
 _POLL_INTERVAL = 0.0005
 
 
@@ -177,6 +179,11 @@ class Game:
         payload = {"type": type(action).__name__.lower(), **asdict(action)} if action else None
         rejected = self._call("step", action=payload, ticks=ticks).get("rejected")
         return self._observe(), rejected
+
+    def render(self) -> np.ndarray:
+        """Return a picture of the whole arena as an RGB array. Does not change the game."""
+        reply = self._call("render")
+        return draw(_decode_map(reply["tiles"]), reply["colors"], reply["entities"])
 
     def close(self) -> None:
         self._connection.close()
