@@ -425,18 +425,25 @@ game.step(Shoot(20, 4), ticks=60)  # no enemy in range, so this only waits
 |---|---|---|
 | `Walk(direction)` | walks in one of 8 directions, 9 tiles per second | `in a vehicle` |
 | `Craft(recipe, count)` | makes items by hand, with the parts they need; takes game time, also during later steps | `not in inventory`, `cannot be made by hand` |
-| `Equip(item, count)` | puts on a gun, ammunition or armour; what was there goes to the inventory | `no gun`, `does not fit the gun` |
+| `Equip(item, count)` | puts on a gun, ammunition or armour; what was there goes to the inventory; `count=0` only takes it off | `no gun`, `does not fit the gun` |
 | `Shoot(x, y)` | shoots at the enemy in range that is nearest to `x, y`, also from a vehicle | `no ammunition` |
 | `EnterVehicle(x, y)`, `LeaveVehicle()` | gets into a car or tank at most 3 tiles away, or stops it and gets out | `too far away`, `not in a vehicle` |
 | `Drive(pedal, steer)` | `"accelerating"`, `"braking"`, `"reversing"` or `"nothing"`, and `"left"`, `"straight"` or `"right"`; the vehicle needs fuel | `not in a vehicle` |
 
-- **One step at a time.** Walking, shooting and driving end with the step. A step has one action, so
-  the character cannot walk and shoot in the same step.
-- **Reach.** All other built-in actions are rejected with `too far away` if the middle of the tile
-  `x, y` is more than 10 tiles from the character, and `Mine` from 2.7. For `Place` this is the
-  top-left tile. Your own actions can check `arena.in_reach(x, y)`.
+- **One step at a time.** Walking, shooting and driving end with the step, but a vehicle rolls on
+  until it stops. A step has one action, so the character cannot walk and shoot in the same step.
+- **Directions.** `Direction` has eight values. Only walking and some rails use the diagonals;
+  `Place` rejects them for other entities that can be turned, with `cannot face there`.
+- **Reach.** All other built-in actions are rejected with `too far away` if the nearest tile
+  of the entity is more than 10 tiles from the character, measured to the middle of the tile, and
+  `Mine` from 2.7. Your own actions can check `arena.in_reach(x, y)`.
 - **Inventory.** The character carries 80 slots, not 200, and more with some armour. What it has
-  equipped is in `state.character.equipment` and not in `state.inventory`.
+  equipped is in `state.character.equipment` and not in `state.inventory`. The game puts crafted
+  guns, ammunition and armour into free equipment slots; `Equip(item, count=0)` moves them to the
+  inventory, for example to load a turret.
+- **Shooting** with a shotgun or another weapon that hits an area can damage your own buildings.
+- **Vehicles get past walls**, because entering and leaving moves the character. Do not hand one out
+  in tasks where walls matter.
 - **Death.** `state.character` is then `None`, the inventory is empty and every action is rejected
   with `dead`. The items stay in the corpse, and nobody comes back to life. End the episode with
   `terminated`: `return state.character is None`.
