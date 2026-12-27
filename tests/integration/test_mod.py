@@ -232,6 +232,8 @@ def test_map_shows_entities_ore_water_and_enemies(game, console):
     state, _ = game.step(None, 0)
     expected = picture.replace(".", "0").split()
     assert ["".join(map(str, row)) for row in state.map] == expected
+    with pytest.raises(GameError, match="not requested"):
+        len(state.entities)
 
 
 def test_map_keeps_an_entity_that_is_partly_outside(game, console):

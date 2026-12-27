@@ -83,7 +83,8 @@ An unknown name fails at reset.
 - A tile holds one value. Where several listed things overlap, the one listed last is shown, so put
   ore and water before what stands on them.
 - An entity fills its rectangle of tiles, turned with its direction. Units such as biters fill the
-  tile they stand on. Parts outside the arena are cut off.
+  tile they stand on. Vehicles and diagonal or curved rails are approximate. Parts outside the arena
+  are cut off.
 - `entities=False` leaves out `state.entities`, and using it then raises an error. The list
   describes every building with its contents, which is slow in large worlds: with 900 chests on a
   64x64 arena a step without game ticks takes about 36 ms with the list and 4 ms with only the map.
