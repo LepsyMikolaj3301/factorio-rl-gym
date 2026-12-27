@@ -81,12 +81,8 @@ function arena.reset(scene)
   end
 
   for _, force in pairs(game.forces) do
-    force.reset()
+    force.reset() -- also clears the statistics
     force.reset_evolution()
-    force.get_item_production_statistics(surface).clear()
-    force.get_fluid_production_statistics(surface).clear()
-    force.get_kill_count_statistics(surface).clear()
-    force.get_entity_build_count_statistics(surface).clear()
   end
   -- Unlocks everything without the productivity and speed bonuses that research would add.
   arena.force().enable_all_recipes()
