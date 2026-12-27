@@ -101,6 +101,14 @@ function items.clear_recipe(entity)
   items.give(entity.set_recipe(nil))
 end
 
+-- Changes one tile and returns whether that worked; something on the tile can prevent it.
+function items.set_tile(tile, name)
+  local surface, position = tile.surface, tile.position
+  local tiles = { { name = name, position = position } }
+  surface.set_tiles(tiles, false, "abort_on_collision", true, true)
+  return surface.get_tile(position).name == name
+end
+
 -- The most items that mining `prototype`, of an entity or a tile, can give.
 function items.products(prototype)
   local list = {}

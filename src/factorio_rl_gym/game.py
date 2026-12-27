@@ -183,6 +183,38 @@ class SetWire(Action):
 
 
 @dataclass(frozen=True)
+class Mine(Action):
+    """Mine by hand, instantly: ``count`` units of ore, or a whole tree or rock at (x, y).
+
+    This also picks up an item that lies on the ground.
+    """
+
+    x: int
+    y: int
+    count: int = 1
+
+
+@dataclass(frozen=True)
+class PlaceTile(Action):
+    """Cover the tile (x, y), for example with ``"landfill"``, ``"stone-path"`` or ``"concrete"``.
+
+    Paving that was there goes to the inventory.
+    """
+
+    name: str
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class RemoveTile(Action):
+    """Pick up the paving or landfill at the tile (x, y)."""
+
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
 class ResourcePatch:
     """A rectangle of ore with ``amount`` on every tile."""
 

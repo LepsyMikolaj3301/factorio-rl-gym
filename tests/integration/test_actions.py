@@ -9,9 +9,13 @@ from factorio_rl_gym.game import (
     GameError,
     Insert,
     LimitSlots,
+    Mine,
     Place,
+    PlaceTile,
     Remove,
+    RemoveTile,
     Repair,
+    ResourcePatch,
     Rotate,
     Scene,
     SetFilters,
@@ -306,6 +310,82 @@ def test_copy_settings(game):
     do(game, CopySettings(10, 0, 12, 0))
     assert game.run_lua("return arena.entity_at(12, 0).get_inventory(1).get_bar()") == 4
     assert_rejected(game, CopySettings(10, 0, 0, 0), "not compatible")
+
+
+def test_mining_by_hand(game):
+    start(
+        game,
+        Place(CHEST, 3, 0),
+        resources=[
+            ResourcePatch("iron-ore", 0, 0, 4, 1, amount=5),
+            ResourcePatch("uranium-ore", 0, 5, 1, 1),
+        ],
+        lua="""return function(arena)
+          local surface = arena.surface()
+          surface.create_entity({ name = "tree-01", position = { 1.5, 0.5 } })
+          surface.create_entity({ name = "big-rock", position = { 10, 10 } })
+          surface.create_entity({
+            name = "item-on-ground", position = { 5.5, 5.5 }, stack = { name = "coal", count = 7 },
+          })
+        end""",
+    )
+    assert do(game, Mine(0, 0, 3)).inventory == {"iron-ore": 3}
+    assert do(game, Mine(0, 0, 100)).inventory == {"iron-ore": 5}
+    assert do(game, Mine(1, 0)).inventory == {"iron-ore": 5, "wood": 4}  # the tree on the ore
+    assert do(game, Mine(1, 0)).inventory == {"iron-ore": 6, "wood": 4}
+    assert do(game, Mine(5, 5)).inventory["coal"] == 7
+    assert do(game, Mine(10, 10)).inventory["stone"] == 20
+    assert_rejected(game, Mine(10, 10), "nothing there")
+    assert_rejected(game, Mine(3, 0), "blocked")
+    assert_rejected(game, Mine(0, 5), "cannot be mined by hand")
+
+
+def test_tiles(game):
+    start(
+        game,
+        Place(CHEST, 5, 5),
+        stone_brick=1,
+        concrete=1,
+        landfill=1,
+        lua="""return function(arena)
+          arena.surface().set_tiles({ { name = "water", position = { 0, 0 } } })
+        end""",
+    )
+
+    def tile():
+        return game.run_lua("return arena.surface().get_tile(0, 0).name")
+
+    assert_rejected(game, PlaceTile("concrete", 0, 0), "blocked")
+    assert_rejected(game, PlaceTile("landfill", 5, 5), "blocked")
+    assert_rejected(game, PlaceTile("concrete", 24, 0), "outside the arena")
+    assert_rejected(game, PlaceTile("refined-concrete", 0, 0), "not in inventory")
+    assert do(game, PlaceTile("landfill", 0, 0)).inventory == {"stone-brick": 1, "concrete": 1}
+    do(game, PlaceTile("stone-path", 0, 0))
+    assert_rejected(game, RemoveTile(24, 0), "outside the arena")
+    assert do(game, PlaceTile("concrete", 0, 0)).inventory == {"stone-brick": 1}
+    do(game, PlaceTile("stone-path", 5, 5))  # below a building
+    game.run_lua("arena.inventory().insert({ name = 'concrete' })")
+    assert_rejected(game, PlaceTile("concrete", 0, 0), "already there")
+    assert do(game, RemoveTile(0, 0)).inventory == {"concrete": 2}
+    assert tile() == "landfill"
+    assert do(game, RemoveTile(0, 0)).inventory == {"concrete": 2, "landfill": 1}
+    assert tile() == "water"
+    for name, message in [("no-such", "unknown tile"), ("water", "cannot be placed")]:
+        with pytest.raises(GameError, match=message):
+            game.step(PlaceTile(name, 0, 0), 0)
+
+
+def test_landfill_below_a_building_stays(game):
+    start(
+        game,
+        PlaceTile("landfill", 0, 0),
+        Place(CHEST, 0, 0),
+        landfill=1,
+        lua="""return function(arena)
+          arena.surface().set_tiles({ { name = "water", position = { 0, 0 } } })
+        end""",
+    )
+    assert_rejected(game, RemoveTile(0, 0), "blocked")
 
 
 def test_take_chosen_items(game):
