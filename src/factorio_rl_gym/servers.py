@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -46,7 +47,8 @@ def connect(port: int, timeout: float = 30.0) -> RCONClient:
 
 def _docker(*args: str) -> str:
     try:
-        # In its own session, Ctrl-C cannot end docker halfway and hide whether it did its work.
+        # In its own session, docker does not get the terminal's Ctrl-C, which could end it halfway
+        # and hide whether it did its work.
         result = subprocess.run(
             ["docker", *args], capture_output=True, text=True, check=False, start_new_session=True
         )
@@ -70,11 +72,15 @@ def start_servers(
     _pull_image()
     # Only these are removed on failure: a refused name may belong to a server already running.
     created: list[Server] = []
+    failed = threading.Event()
 
     def start(server: Server) -> None:
         _docker("create", *_create_args(server))
         created.append(server)
-        _docker("start", server.name)
+        if failed.is_set():  # a second Ctrl-C let the cleanup run before this container existed
+            stop_servers([server])
+        else:
+            _docker("start", server.name)
 
     try:
         # Leaving the pool waits for calls in flight, so `created` is complete before the cleanup.
@@ -84,6 +90,7 @@ def start_servers(
         for server in servers:
             _wait_until_ready(server, deadline)
     except BaseException:
+        failed.set()  # before the cleanup, so that no container is missed by both
         stop_servers(created)
         raise
     return servers

@@ -115,7 +115,7 @@ def test_cleanup_waits_for_containers_still_being_created(docker, monkeypatch, s
 
     def docker_with_slow_create(command, *args):
         if command == "create" and "factorio-rl-gym-5000" in args:
-            slow_create_began.wait(5)
+            assert slow_create_began.wait(5)
             stop()
         elif command == "create":
             slow_create_began.set()
@@ -126,6 +126,28 @@ def test_cleanup_waits_for_containers_still_being_created(docker, monkeypatch, s
     with pytest.raises(error):
         start_servers(2, first_port=5000)
     assert any("factorio-rl-gym-5001" in call for call in docker.calls if call[0] == "create")
+    assert docker.containers == {}
+
+
+def test_container_created_after_the_cleanup_is_removed(docker, monkeypatch):
+    cleanup_is_over = threading.Event()
+    removed = threading.Event()
+
+    def docker_with_late_create(command, *args):
+        if command == "create":
+            press_ctrl_c()
+            press_ctrl_c()  # ends the wait for this very call
+            assert cleanup_is_over.wait(5)
+        result = docker(command, *args)
+        if command == "rm":
+            removed.set()
+        return result
+
+    monkeypatch.setattr(servers, "_docker", docker_with_late_create)
+    with pytest.raises(KeyboardInterrupt):
+        start_servers(1)
+    cleanup_is_over.set()
+    assert removed.wait(5)
     assert docker.containers == {}
 
 
