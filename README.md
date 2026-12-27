@@ -117,11 +117,12 @@ uv sync
 uv run pre-commit install
 ```
 
-Every commit runs ruff (lint and format), [ty](https://docs.astral.sh/ty/) and the offline
-tests, which must cover at least 90% of the package. Run them all by hand with
+Every commit runs ruff (lint and format), [ty](https://docs.astral.sh/ty/) and the unit tests
+in `tests/unit`, which must cover at least 90% of the package. Run them all by hand with
 `uv run pre-commit run --all-files`.
 
-Tests against a real server need Docker: `uv run pytest -m live`.
+The integration tests in `tests/integration` run against a real server and need Docker:
+`uv run pytest -m live`.
 
 ## License
 

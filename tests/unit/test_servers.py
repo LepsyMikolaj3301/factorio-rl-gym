@@ -146,14 +146,3 @@ def test_docker_errors_are_readable(monkeypatch, tmp_path):
     script.chmod(0o755)
     with pytest.raises(ServerError, match="docker ps failed: permission denied"):
         list_servers()
-
-
-@pytest.mark.live
-def test_live_server_is_listed(live_server):
-    assert live_server in list_servers()
-
-
-@pytest.mark.live
-def test_updates_run_on_one_thread(live_server):
-    # Factorio silently ignores unknown or misplaced settings, and more threads are much slower.
-    assert "update-runner-threads-count = 1\n" in servers._docker("logs", live_server.name)
