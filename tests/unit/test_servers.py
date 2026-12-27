@@ -90,12 +90,12 @@ def test_servers_are_published_on_localhost_only(docker):
 def test_the_mods_folder_is_mounted_by_its_absolute_path(docker, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / "mods").mkdir()
-    for mods in ("mods", "~/mods", tmp_path / "mods"):
+    (tmp_path / 'my "mods"').mkdir()
+    for mods in ('my "mods"', '~/my "mods"', tmp_path / 'my "mods"'):
         start_servers(1, mods=mods)
         [create] = [call for call in docker.calls if call[0] == "create"]
         mount = create[create.index("--mount") + 1]
-        assert mount == f'type=bind,"source={tmp_path}/mods",target=/rl-gym-mods,readonly'
+        assert mount == f'type=bind,"source={tmp_path}/my ""mods""",target=/rl-gym-mods,readonly'
         docker.calls.clear()
 
 

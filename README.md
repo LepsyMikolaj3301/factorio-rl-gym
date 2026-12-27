@@ -135,12 +135,13 @@ tiles like any other. All servers read the same folder and never change it.
   folder, mods switched off there stay off. Settings in a `mod-settings.dat` are used.
 - **Space Age**, Quality and Elevated Rails are off unless that `mod-list.json` switches them on. A mod
   that needs one of them does not start without it. Playing with them on is untested.
-- **Errors:** a broken mod, a missing dependency or a mod for another Factorio version raises a
-  `ServerError` with Factorio's message. Mods must support Factorio 2.0, and dependencies are not
+- **Errors:** a mod that fails to load, because it is broken, misses a dependency or is for another
+  Factorio version, raises a `ServerError` with Factorio's message. If a mod fails later, during play,
+  the server ends and you get a `GameError` about the lost connection, without the reason. Mods must support Factorio 2.0, and dependencies are not
   downloaded. Factorio skips folders and `.zip` files it does not recognize as mods; their names are
   then unknown.
 - **Files:** other users of the machine must be able to read the folder, because the server runs as
-  its own user. Symbolic links inside the folder that lead outside it do not work.
+  its own user. Only relative symbolic links that stay inside the folder work.
 - **Scripts of mods** are not told when an agent places an entity, so buildings that a mod controls by
   script may do nothing. What a mod remembers is not cleared by `reset`, so its episodes may depend on
   earlier ones.

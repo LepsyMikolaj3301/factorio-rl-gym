@@ -11,17 +11,15 @@ mkdir -p "$work/mods"
 cp /rl-gym/mod-list.json "$work/mods/"
 cp -r /rl-gym/mod "$work/mods/factorio-rl-gym"
 if [ -d /rl-gym-mods ]; then
-  # Fails if the folder is not readable or a link in it leads outside. Factorio would skip those.
-  ls -lL /rl-gym-mods >/dev/null
-  find /rl-gym-mods -mindepth 1 -maxdepth 1 ! -name mod-list.json ! -name mod-settings.dat \
-    -exec ln -s -t "$work/mods" {} +
-  # Factorio enables mods that are not listed. For listed ones the user's list wins over ours.
+  # Factorio skips mods and info.json files it cannot read, and links that lead outside the mount.
+  bad=$(find -L /rl-gym-mods -maxdepth 2 \( ! -readable -o -type l \))
+  [ -z "$bad" ] || { echo "cannot read $bad" >&2; exit 1; }
+  find /rl-gym-mods -mindepth 1 -maxdepth 1 ! -name mod-list.json -exec ln -s -t "$work/mods" {} +
+  # Factorio enables mods that are not listed. For listed ones the user's list wins over ours,
+  # except that it cannot switch off our own mod.
   if [ -e /rl-gym-mods/mod-list.json ]; then
-    jq -s '{mods: [INDEX(.[].mods[]; .name)[]]}' /rl-gym/mod-list.json /rl-gym-mods/mod-list.json \
-      >"$work/mods/mod-list.json"
-  fi
-  if [ -e /rl-gym-mods/mod-settings.dat ]; then
-    cp --no-preserve=mode /rl-gym-mods/mod-settings.dat "$work/mods/" # Factorio rewrites it
+    jq -s '{mods: [INDEX(.[].mods[], {name: "factorio-rl-gym", enabled: true}; .name)[]]}' \
+      /rl-gym/mod-list.json /rl-gym-mods/mod-list.json >"$work/mods/mod-list.json"
   fi
 fi
 set -- $factorio --mod-directory "$work/mods" --start-server-load-scenario base/freeplay \

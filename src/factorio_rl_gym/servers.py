@@ -268,7 +268,8 @@ def _mods_mount(mods: str | os.PathLike[str] | None) -> list[str]:
     if (folder / "info.json").exists():  # Factorio would silently ignore it
         raise ValueError(f"{folder} is itself a mod; pass the folder that contains it")
     # The quotes are CSV syntax, for paths with a comma. --volume would split paths at a colon.
-    return ["--mount", f'type=bind,"source={folder}",target=/rl-gym-mods,readonly']
+    source = str(folder).replace('"', '""')
+    return ["--mount", f'type=bind,"source={source}",target=/rl-gym-mods,readonly']
 
 
 def _create_args(server: Server) -> list[str]:

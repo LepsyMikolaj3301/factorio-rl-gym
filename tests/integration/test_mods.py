@@ -12,11 +12,12 @@ import pytest
 
 from factorio_rl_gym import Task, make_vec
 from factorio_rl_gym.game import Insert, Place, Scene, View
-from factorio_rl_gym.servers import ServerError, start_owned_servers, start_servers
+from factorio_rl_gym.servers import ServerError, start_owned_servers, start_servers, stop_servers
 
 pytestmark = pytest.mark.live
 
 BOX = """
+if mods["space-age"] then error("Space Age is on") end
 if settings.startup["with-box"].value then
   local box = table.deepcopy(data.raw.container["wooden-chest"])
   local item = table.deepcopy(data.raw.item["wooden-chest"])
@@ -82,8 +83,11 @@ def test_the_readme_example_plays_with_a_folder_of_mods(tmp_path, monkeypatch):
     shutil.make_archive(str(folder / "gem_1.0.0"), "zip", folder, "gem")
     shutil.rmtree(folder / "gem")
     write_mod(folder, "switched-off", data="error('this mod is disabled')")
-    disabled = {"name": "switched-off", "enabled": False}
-    (folder / "mod-list.json").write_text(json.dumps({"mods": [disabled]}))
+    disabled = [
+        {"name": name, "enabled": False}
+        for name in ("switched-off", "factorio-rl-gym")  # the second is ours and stays on
+    ]
+    (folder / "mod-list.json").write_text(json.dumps({"mods": disabled}))
 
     monkeypatch.chdir(tmp_path)
     Path("my-mods").symlink_to(folder)
@@ -106,8 +110,21 @@ def test_a_broken_mod_shows_its_error(tmp_path):
         start_owned_servers(1, mods=tmp_path / "mods")
 
 
-def test_a_link_that_leads_outside_the_folder_is_an_error(tmp_path):
-    (tmp_path / "mods").mkdir()
-    (tmp_path / "mods" / "linked").symlink_to(write_mod(tmp_path, "elsewhere"))
-    with pytest.raises(ServerError, match=r"mods/linked.*No such file"):
-        start_servers(1, first_port=27901, mods=tmp_path / "mods")
+def link_outside(mod):
+    mod.rename(mod.parents[1] / "elsewhere")
+    mod.symlink_to(mod.parents[1] / "elsewhere")
+
+
+@pytest.mark.parametrize(
+    "hide",
+    [link_outside, lambda mod: mod.chmod(0o700), lambda mod: (mod / "info.json").chmod(0o600)],
+    ids=["link", "folder", "info.json"],
+)
+def test_mods_the_server_cannot_read_are_an_error(tmp_path, hide):
+    hide(write_mod(tmp_path / "mods", "hidden"))
+    started = []
+    try:
+        with pytest.raises(ServerError, match="/rl-gym-mods/hidden"):
+            started = start_servers(1, first_port=27901, mods=tmp_path / "mods")
+    finally:
+        stop_servers(started)
