@@ -33,6 +33,19 @@ def test_an_arrow_points_where_the_entity_faces(facing, turns):
     assert (np.diff(widths) >= 0).all()
 
 
+def test_an_arrow_is_in_the_middle_of_a_large_entity():
+    image = draw(np.zeros((8, 8), np.uint8), COLORS, [[1, 1, 2, 3, 2, 0]])
+    inside = (image[65:127, 33:127] == BORDER).all(axis=2)
+    rows, columns = np.nonzero(inside)
+    assert (rows.min() + rows.max()) / 2 == pytest.approx(30.5, abs=1)
+    assert (columns.min() + columns.max()) / 2 == pytest.approx(46.5, abs=1)
+
+
+def test_entities_of_two_pixels_have_no_border():
+    image = draw(np.zeros((512, 512), np.uint8), COLORS, [[1, 0, 0, 1, 1, -1]])
+    assert (image[:2, :2] == COLORS[1]).all()
+
+
 def test_entities_across_the_edge_are_cut_off():
     entities = [[1, -1, -1, 2, 2, 0], [2, 7, 7, 3, 3, 0], [2, -1, 3, 1, 1, 0], [2, 8, 3, 1, 1, 0]]
     image = draw(np.zeros((8, 8), np.uint8), COLORS, entities)
