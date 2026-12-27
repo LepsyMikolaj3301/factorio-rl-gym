@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -36,9 +37,9 @@ class Wait(Task):
 
 
 if __name__ == "__main__":
-    envs = make_vec(Wait, num_envs=2)
+    envs = make_vec(Wait, num_envs=1)
     envs.reset()
-    print("ready", flush=True)
+    print(envs._servers[0].name, flush=True)
 """
 
 
@@ -47,30 +48,49 @@ def containers() -> set[str]:
     return set(names.split())
 
 
-@pytest.mark.parametrize(
-    ("ending", "error"),
-    [
-        ("pass  # no close()", ""),
-        ("raise ValueError('a bug')", "ValueError: a bug"),
-        ("while True: envs.step([0, 0])", "KeyboardInterrupt"),
-    ],
-)
-def test_servers_stop_when_the_script_ends(live_server, tmp_path, ending, error):
-    script = tmp_path / "script.py"
-    script.write_text(f"{SCRIPT}    {ending}\n")
-    before = containers()
-    process = subprocess.Popen(
-        [sys.executable, script],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    assert process.stdout
-    assert process.stdout.readline() == "ready\n"
-    if error == "KeyboardInterrupt":
-        assert len(containers() - before) == 2
-        os.killpg(process.pid, signal.SIGINT)  # a terminal sends Ctrl-C to the workers too
-    errors = process.communicate(timeout=60)[1].strip().splitlines()
-    assert (errors or [""])[-1] == error
-    assert containers() == before  # which includes live_server
+STEP_FOREVER = "while True: envs.step([0])"
+
+
+def test_servers_stop_when_their_script_ends(live_server, tmp_path):
+    endings = {
+        "no_close": ("pass", None, ""),
+        "exception": ("raise ValueError('a bug')", None, "ValueError: a bug"),
+        "ctrl_c": (STEP_FOREVER, signal.SIGINT, "KeyboardInterrupt"),
+        "kill": (STEP_FOREVER, signal.SIGKILL, None),  # only its workers can still write errors
+    }
+    scripts = {}
+    names = set()
+    try:
+        for name, (ending, _, _) in endings.items():
+            script = tmp_path / f"{name}.py"
+            script.write_text(f"{SCRIPT}    {ending}\n")
+            scripts[name] = subprocess.Popen(
+                [sys.executable, script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+        for name, (_, stop, error) in endings.items():
+            script = scripts[name]
+            assert script.stdout
+            server = script.stdout.readline().strip()
+            assert server, script.communicate()[1]
+            names.add(server)
+            if stop:
+                assert server in containers()
+            if stop == signal.SIGINT:
+                os.killpg(script.pid, stop)  # a terminal sends Ctrl-C to the workers too
+            elif stop:
+                script.send_signal(stop)
+            errors = script.communicate(timeout=30)[1].strip().splitlines()
+            if error is not None:
+                assert (errors or [""])[-1] == error, name
+    finally:
+        for script in scripts.values():
+            script.kill()
+    deadline = time.monotonic() + 10
+    while names & containers() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not names & containers()
+    assert live_server.name in containers()

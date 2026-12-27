@@ -1,13 +1,10 @@
 """Parallel environments that bring their own servers."""
 
-import multiprocessing
-import random
-import socket
 import statistics
 import time
-import weakref
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -18,12 +15,11 @@ from gymnasium.vector.async_vector_env import AsyncState
 from factorio_rl_gym.env import FactorioEnv, Task
 from factorio_rl_gym.game import Game
 from factorio_rl_gym.servers import (
-    DEFAULT_PORT,
-    Server,
+    OwnedServer,
     ServerError,
     connect,
-    start_servers,
-    stop_servers,
+    start_owned_servers,
+    stop_owned_servers,
 )
 
 _TIMED_STEPS = 1000
@@ -44,25 +40,31 @@ class Timings:
     steps_per_second: float
 
 
+@contextmanager
+def _readable_process_errors() -> Generator[None]:
+    try:
+        yield
+    except (EOFError, ConnectionError) as error:
+        raise ServerError(
+            "an environment process ended unexpectedly; its error, if it reported one, is above"
+        ) from error
+
+
 class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
     """Runs one environment per server, each in its own process. Made by :func:`make_vec`.
 
-    It owns its servers: they are removed on :meth:`close` and at the latest when Python exits.
+    It owns ``servers``: they stop on :meth:`close` and at the latest when this process ends.
     """
 
-    def __init__(self, env_fns: Sequence[Callable[[], gymnasium.Env]], servers: list[Server]):
-        # Also runs at exit and when the object is garbage collected, but never twice.
-        self._stop_servers = weakref.finalize(self, stop_servers, servers)
+    def __init__(self, env_fns: Sequence[Callable[[], gymnasium.Env]], servers: list[OwnedServer]):
+        self._servers = servers
         self._model_times: deque[float] = deque(maxlen=_TIMED_STEPS)
         self._games_times: deque[float] = deque(maxlen=_TIMED_STEPS)
         try:
-            super().__init__(env_fns)
-        except BaseException as error:
-            self._stop_servers()
-            if isinstance(error, EOFError | ConnectionError):
-                raise ServerError(
-                    "an environment process ended early; see its error above"
-                ) from error
+            with _readable_process_errors():
+                super().__init__(env_fns)
+        except BaseException:
+            stop_owned_servers(servers)
             raise
         self._returned_at = time.perf_counter()
 
@@ -98,7 +100,7 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
         try:
             super().close_extras(terminate=True)
         finally:
-            self._stop_servers()
+            stop_owned_servers(self._servers)
 
 
 def make_vec(
@@ -111,17 +113,8 @@ def make_vec(
 
     ``task`` is a :class:`Task` subclass, or any function that creates a task.
     """
-    # Starting processes would fail with the same advice, but only after starting more servers.
-    if getattr(multiprocessing.current_process(), "_inheriting", False):
-        raise RuntimeError(
-            "make_vec() ran while a worker process imported your script; "
-            'put it under `if __name__ == "__main__":`'
-        )
-    servers = start_servers(num_envs, _free_ports(num_envs))
-    env_fns = [
-        partial(_make_env, server.port, task, ticks_per_step, max_episode_steps)
-        for server in servers
-    ]
+    servers = start_owned_servers(num_envs)
+    env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps)
     return FactorioVectorEnv(env_fns, servers)
 
 
@@ -137,21 +130,36 @@ def find_num_envs(
     ``policy`` maps a batch of observations to a batch of actions: the model's forward pass.
     """
     speeds: dict[int, float] = {}
-    for count in counts:
-        envs = make_vec(task, count, ticks_per_step, max_episode_steps)
-        try:
-            observations, _ = envs.reset()
-            for _ in range(10):  # first calls are slow, for example while a model is compiled
-                observations, *_ = envs.step(policy(observations))
-            steps = 0
-            start = time.perf_counter()
-            while (elapsed := time.perf_counter() - start) < _TRIAL_SECONDS:
-                observations, *_ = envs.step(policy(observations))
-                steps += count
-            speeds[count] = steps / elapsed
-        finally:
-            envs.close()
+    servers = start_owned_servers(max(counts))
+    try:
+        env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps)
+        for count in counts:
+            envs = FactorioVectorEnv(env_fns[:count], servers=[])
+            try:
+                speeds[count] = _measure_speed(envs, policy)
+            finally:
+                envs.close()
+    finally:
+        stop_owned_servers(servers)
     return max(speeds, key=speeds.__getitem__)
+
+
+def _measure_speed(envs: FactorioVectorEnv, policy: Callable[[Any], Any]) -> float:
+    observations, _ = envs.reset()
+    for _ in range(10):  # first calls are slow, for example while a model is compiled
+        observations, *_ = envs.step(policy(observations))
+    steps = 0
+    start = time.perf_counter()
+    while (elapsed := time.perf_counter() - start) < _TRIAL_SECONDS:
+        observations, *_ = envs.step(policy(observations))
+        steps += envs.num_envs
+    return steps / elapsed
+
+
+def _env_fns(
+    servers: list[OwnedServer], task: Callable[[], Task[Any, Any]], *limits: int | None
+) -> list[Callable[[], gymnasium.Env]]:
+    return [partial(_make_env, server.port, task, *limits) for server in servers]
 
 
 def _make_env(
@@ -164,22 +172,3 @@ def _make_env(
     if max_episode_steps is None:
         return env
     return gymnasium.wrappers.TimeLimit(env, max_episode_steps)
-
-
-def _free_ports(count: int) -> int:
-    """Return the first of ``count`` consecutive free ports."""
-    # Random, so that scripts starting together do not pick the same ports. SystemRandom leaves the
-    # user's seeded random numbers alone. The range ends below the ports Linux gives to clients.
-    for _ in range(100):
-        first = random.SystemRandom().randrange(DEFAULT_PORT + 1000, 32_000)
-        if all(map(_is_free, range(first, first + count))):
-            return first
-    raise ServerError(f"found no {count} consecutive free ports")
-
-
-def _is_free(port: int) -> bool:
-    try:
-        socket.create_server(("127.0.0.1", port)).close()
-    except OSError:
-        return False
-    return True

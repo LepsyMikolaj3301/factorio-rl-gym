@@ -1,6 +1,8 @@
+import gc
 import multiprocessing
 import os
-import socket
+import re
+from pathlib import Path
 from typing import Any
 
 import gymnasium
@@ -11,21 +13,24 @@ from factorio_rl_gym.servers import Server, ServerError
 from factorio_rl_gym.vector import find_num_envs, make_vec
 
 TASK: Any = None  # only ever passed to the replaced _make_env
-real_is_free = vector._is_free
 
 
 class CountingEnv(gymnasium.Env[Any, Any]):
-    """Stands in for a game: action 1 fails."""
+    """Stands in for a game: action 1 fails, 2 kills the process."""
 
     observation_space = gymnasium.spaces.Discrete(10)
-    action_space = gymnasium.spaces.Discrete(2)
+    action_space = gymnasium.spaces.Discrete(3)
 
     def reset(self, *, seed=None, options=None):
+        if options:
+            os._exit(1)
         return 0, {}
 
     def step(self, action):
         if action == 1:
             raise RuntimeError("the game failed")
+        if action == 2:
+            os._exit(1)
         return 1, 1.0, False, False, {}
 
 
@@ -41,16 +46,23 @@ def stopped(monkeypatch):
     """Replaces Docker. Returns the server lists that were stopped."""
     stopped: list[list[Server]] = []
 
-    def start(count, first_port):
-        return [Server(f"fake-{i}", first_port + i) for i in range(count)]
+    def start(count):
+        return [Server(f"fake-{i}", i) for i in range(count)]
+
+    def stop(servers):
+        if servers:
+            stopped.append(servers)
 
     # Only forked processes see what the tests replace.
     fork = multiprocessing.get_context("fork")
     monkeypatch.setattr(multiprocessing, "get_context", lambda method: fork)
-    monkeypatch.setattr(vector, "start_servers", start)
-    monkeypatch.setattr(vector, "stop_servers", stopped.append)
+    monkeypatch.setattr(vector, "start_owned_servers", start)
+    monkeypatch.setattr(
+        vector, "stop_owned_servers", lambda servers: servers and stopped.append(servers)
+    )
     monkeypatch.setattr(vector, "_make_env", lambda *args: CountingEnv())
-    return stopped
+    yield stopped
+    gc.collect()  # environments left over from expected errors would show up in the next test
 
 
 def test_closing_twice_stops_its_own_servers_once(stopped):
@@ -85,7 +97,7 @@ def test_a_process_that_dies_while_starting_stops_the_servers(stopped, monkeypat
     monkeypatch.setattr(
         vector, "_make_env", lambda *args: CountingEnv() if os.getpid() == parent else os._exit(1)
     )
-    with pytest.raises(ServerError, match="ended early"):
+    with pytest.raises(ServerError, match="ended unexpectedly"):
         make_vec(TASK, num_envs=2)
     assert len(stopped) == 1
 
@@ -100,21 +112,17 @@ def test_a_failing_environment_raises_its_error_and_can_be_closed(stopped):
     assert len(stopped) == 1
 
 
-def test_a_script_imported_by_a_worker_starts_no_servers(stopped, monkeypatch):
-    monkeypatch.setattr(multiprocessing.current_process(), "_inheriting", True, raising=False)
-    with pytest.raises(RuntimeError, match="__main__"):
-        make_vec(TASK, num_envs=1)
-
-
 def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(vector, "time", clock)
 
-    def step(self, actions):
+    def step_wait(self, timeout=None):
         clock.now += 0.004
+        return real_step_wait(self, timeout)
 
+    real_step_wait = gymnasium.vector.AsyncVectorEnv.step_wait
     envs = make_vec(TASK, num_envs=2)
-    monkeypatch.setattr(gymnasium.vector.AsyncVectorEnv, "step", step)
+    monkeypatch.setattr(gymnasium.vector.AsyncVectorEnv, "step_wait", step_wait)
     with pytest.raises(RuntimeError, match="step"):
         _ = envs.timings
     clock.now += 100  # before the reset, so nobody's time
@@ -128,21 +136,6 @@ def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     assert envs.timings.steps_per_second == pytest.approx(6)
 
 
-def test_ports_in_use_are_skipped(monkeypatch):
-    with socket.create_server(("127.0.0.1", 0)) as used:
-        port = used.getsockname()[1]
-        choices = iter([port - 1, port + 1])
-        monkeypatch.setattr(vector.random.SystemRandom, "randrange", lambda *args: next(choices))
-        monkeypatch.setattr(vector, "_is_free", lambda p: p != port or real_is_free(p))
-        assert vector._free_ports(2) == port + 1
-
-
-def test_no_free_ports_is_an_error(monkeypatch):
-    monkeypatch.setattr(vector, "_is_free", lambda port: False)
-    with pytest.raises(ServerError, match="free ports"):
-        vector._free_ports(2)
-
-
 def test_the_fastest_number_of_environments_wins(stopped, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(vector, "time", clock)
@@ -153,7 +146,16 @@ def test_the_fastest_number_of_environments_wins(stopped, monkeypatch):
         return observations * 0
 
     assert find_num_envs(TASK, policy, counts=(1, 2, 4)) == 2
-    assert [len(servers) for servers in stopped] == [1, 2, 4]
+    assert [len(servers) for servers in stopped] == [4]
+
+
+def test_the_readme_finds_a_number_of_games(stopped, monkeypatch):
+    monkeypatch.setattr(vector, "_TRIAL_SECONDS", 0.01)
+    readme = (Path(__file__).parents[2] / "README.md").read_text()
+    [example] = re.findall(r"```python\n(from factorio_rl_gym import find_num.*?)```", readme, re.S)
+    namespace = {"KeepFurnaceBurning": TASK, "policy": lambda observations: observations * 0}
+    exec(example, namespace)
+    assert namespace["num_envs"] in (1, 2, 4, 8)
 
 
 def test_a_failing_policy_stops_the_servers(stopped):
