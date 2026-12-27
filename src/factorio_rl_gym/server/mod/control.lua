@@ -30,6 +30,9 @@ local actions = {
 -- The same for actions that the agent does with its body, so the scene needs a character. What they
 -- start, such as walking, ends with the step.
 local body_actions = {
+  craft = require("actions.craft"),
+  equip = require("actions.equip"),
+  shoot = require("actions.shoot"),
   walk = require("actions.walk"),
 }
 

@@ -5,7 +5,9 @@ import pytest
 from factorio_rl_gym.game import (
     Action,
     CopySettings,
+    Craft,
     Direction,
+    Equip,
     Game,
     GameError,
     Mine,
@@ -15,6 +17,7 @@ from factorio_rl_gym.game import (
     RemoveTile,
     ResourcePatch,
     Scene,
+    Shoot,
     Take,
     View,
     Walk,
@@ -144,6 +147,33 @@ def test_landfill_stays_under_the_feet(game):
     do(game, RemoveTile(6, 5))
 
 
+def test_death_ends_the_episode_and_leaves_a_corpse(game):
+    start(game, iron_plate=100, wooden_chest=1)
+    do(game, Craft("iron-gear-wheel", 50))
+    game.run_lua(
+        "arena.surface().create_entity({"
+        "name = 'behemoth-biter', position = { 9, 9 }, force = 'enemy' })"
+    )
+    state, _ = game.step(None, 600)
+    assert (state.character, state.inventory, state.entities) == (None, {}, [])
+
+    class Custom(Action):
+        lua = "return function() end"
+
+    for action in [Place(CHEST, 5, 5), Walk(Direction.EAST), Custom()]:
+        assert_rejected(game, action, "dead")
+    corpse = game.run_lua("""
+      local corpse = arena.surface().find_entities_filtered({ type = "character-corpse" })[1]
+      local inventory = corpse.get_inventory(defines.inventory.character_corpse)
+      return {
+        inventory.get_item_count("wooden-chest"),
+        inventory.get_item_count("iron-plate") + 2 * inventory.get_item_count("iron-gear-wheel"),
+      }
+    """)
+    assert corpse == [1, 100]  # also what was being made
+    assert start(game).character.health == 250
+
+
 def test_without_a_body_its_actions_raise(game):
     game.reset(Scene(SIZE))
     with pytest.raises(GameError, match="Walk needs a scene with a character"):
@@ -183,3 +213,86 @@ def test_the_edge_stops_a_walk(game, ticks):
     for direction, corner in corners.items():
         start(game, at=(int(corner[0]), int(corner[1])) if ticks == 1 else (12, 12))
         assert position(do(game, Walk(direction), ticks)) == corner
+
+
+# Crafting
+
+
+def test_crafting_takes_time_and_makes_the_parts(game):
+    start(game, iron_plate=2, copper_plate=3)
+    state = do(game, Craft("electronic-circuit", 2))
+    assert state.inventory == {}
+    assert state.character.crafting == {"copper-cable": 3, "electronic-circuit": 2}
+    # 3 x 0.5 s for the cables and 2 x 0.5 s for the circuits
+    assert "electronic-circuit" not in game.step(None, 110)[0].inventory
+    state = do(game, Walk(Direction.EAST), 60)
+    assert (state.inventory, state.character.crafting) == ({"electronic-circuit": 2}, {})
+
+
+def test_impossible_crafts_are_rejected(game):
+    start(game, iron_plate=5, iron_ore=5)
+    assert_rejected(game, Craft("iron-gear-wheel", 3), "not in inventory")
+    assert_rejected(game, Craft("iron-gear-wheel", 0), "not in inventory")
+    assert_rejected(game, Craft("iron-plate"), "cannot be made by hand")
+    with pytest.raises(GameError, match="unknown recipe"):
+        game.step(Craft("no-such-recipe"), 0)
+
+
+# Combat
+
+
+def test_equipping_moves_items_between_the_inventory_and_the_body(game):
+    start(
+        game,
+        submachine_gun=1,
+        shotgun=1,
+        firearm_magazine=150,
+        shotgun_shell=5,
+        modular_armor=1,
+        light_armor=1,
+        coal=1,
+    )
+    assert_rejected(game, Equip("firearm-magazine"), "no gun")
+    assert_rejected(game, Equip("coal"), "cannot be equipped")
+    assert_rejected(game, Equip("pistol"), "not in inventory")
+    do(game, Equip("submachine-gun"))
+    assert_rejected(game, Equip("shotgun-shell"), "does not fit the gun")
+    state = do(game, Equip("firearm-magazine", 7))
+    assert state.character.equipment == {"submachine-gun": 1, "firearm-magazine": 7}
+    assert do(game, Equip("firearm-magazine")).inventory["firearm-magazine"] == 50
+    state = do(game, Equip("shotgun"))
+    assert state.character.equipment == {"shotgun": 1}
+    assert state.inventory["firearm-magazine"] == 150
+    assert do(game, Equip("modular-armor")).character.equipment["modular-armor"] == 1
+    # This armour adds ten slots. Without it, what is in them would fall to the ground.
+    game.run_lua('while arena.inventory().insert("coal") > 0 do end')
+    assert_rejected(game, Equip("light-armor"), "inventory full")
+
+
+def test_shooting_uses_ammunition_and_hits_the_enemy_nearest_to_the_target(game):
+    start(game, submachine_gun=1, firearm_magazine=1)
+    game.run_lua(enemy(12, 5) + "\n" + enemy(5, 12).replace("local ", ""))
+    assert_rejected(game, Shoot(12, 5), "no ammunition")
+    do(game, Equip("submachine-gun"))
+    do(game, Equip("firearm-magazine"))
+    do(game, Shoot(12, 5), 20)
+    health = enemy_health(game)
+    assert (health["12"] < 200, health["5"]) == (True, 200)
+    game.step(None, 60)
+    assert enemy_health(game)["12"] == pytest.approx(health["12"], abs=1)  # it heals slowly
+    state = do(game, Shoot(5, 12), 120)
+    assert enemy_health(game)["5"] < 200
+    assert state.character.equipment == {"submachine-gun": 1}  # ten rounds are gone
+
+
+def test_shooting_has_a_range(game):
+    start(game, at=(1, 1), submachine_gun=1, firearm_magazine=1)
+    do(game, Equip("submachine-gun"))
+    do(game, Equip("firearm-magazine"))
+    game.run_lua(enemy(22, 22))
+    state = do(game, Shoot(22, 22), 60)
+    assert enemy_health(game) == {"22": 200}
+    assert state.character.equipment["firearm-magazine"] == 1
+
+
+# Everything together

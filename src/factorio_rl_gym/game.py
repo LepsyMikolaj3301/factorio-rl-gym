@@ -228,6 +228,40 @@ class Walk(Action):
 
 
 @dataclass(frozen=True)
+class Craft(Action):
+    """Start to make ``recipe`` by hand ``count`` times, with the parts it needs.
+
+    This takes game time, during which the agent can do other things. The ingredients leave the
+    inventory at once. Orders are made one after another.
+    """
+
+    recipe: str
+    count: int = 1
+
+
+@dataclass(frozen=True)
+class Equip(Action):
+    """Put on a gun, armour or up to ``count`` magazines, by default as many as fit.
+
+    What was there before goes to the inventory, with a gun also its ammunition.
+    """
+
+    item: str
+    count: int | None = None
+
+
+@dataclass(frozen=True)
+class Shoot(Action):
+    """Shoot during this step at the enemy in range that is nearest to (x, y).
+
+    In a vehicle, this uses its first gun that has ammunition.
+    """
+
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
 class ResourcePatch:
     """A rectangle of ore with ``amount`` on every tile."""
 
