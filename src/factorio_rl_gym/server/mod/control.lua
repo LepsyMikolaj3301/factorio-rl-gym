@@ -63,9 +63,7 @@ function operations.reset(request)
   if not ok then
     custom.failure = message
   end
-  -- Last, because custom Lua may have changed them.
   game.ticks_to_run = 0 -- a client may have disconnected in the middle of a step
-  game.tick_paused = true
   game.speed = IDLE_SPEED
   return { error = custom.failure }
 end
@@ -127,6 +125,9 @@ function operations.step(request)
     if rejected ~= nil and type(rejected) ~= "string" then
       error(name .. " must return nothing, or a string if the action is rejected", 0)
     end
+    if custom.failure then -- in a handler of an event that the action caused
+      return { error = custom.failure }
+    end
   end
   storage.ready_at = game.tick + request.ticks
   if request.ticks > 0 then
@@ -157,6 +158,9 @@ function operations.run_lua(request)
 end
 
 function operations.render()
+  if not storage.size then
+    error("call reset first", 0)
+  end
   return render(arena)
 end
 
@@ -170,5 +174,6 @@ commands.add_command("rl-gym", "Used by the factorio-rl-gym Python package.", fu
       or error("unknown operation: " .. tostring(request.operation))
     return helpers.table_to_json(operation(request))
   end, custom.traceback)
+  game.tick_paused = true -- custom Lua may have changed it
   rcon.print(ok and result or helpers.table_to_json({ error = result }))
 end)

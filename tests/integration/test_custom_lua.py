@@ -168,6 +168,18 @@ def test_errors_in_a_scene_or_view_raise_until_the_next_reset(game):
     assert game.reset(Scene(8)).tick == 0
 
 
+def test_custom_lua_cannot_keep_the_game_running(game):
+    unpause = "game.tick_paused = false"
+    action = make_action("Unpause", f"return function() {unpause} end")
+    view = View(lua=f"return function() {unpause} end")
+    handler = f"return function(arena) arena.every(3, function() {unpause} end) end"
+    game.reset(Scene(8, lua=handler), view)
+    game.run_lua(unpause)
+    for tick in (5, 10):
+        time.sleep(0.1)
+        assert game.step(action, 5)[0].tick == tick
+
+
 @pytest.mark.parametrize("ticks", [0, 100])
 def test_an_error_in_a_handler_is_raised_by_its_step(game, ticks):
     lua = """return function(arena)
@@ -187,6 +199,18 @@ def test_an_error_in_a_handler_is_raised_by_its_step(game, ticks):
             game.step(action, ticks)
     game.reset(Scene(8))
     assert game.step(None, 10)[0].tick == 10
+
+
+def test_an_action_whose_event_fails_runs_no_ticks(game):
+    lua = """return function(arena)
+      arena.on(defines.events.on_entity_died, function() missing.x = 1 end)
+    end"""
+    game.reset(Scene(8, lua=lua))
+    game.step(Build("stone-wall", "wall", [0, 0]), 0)
+    kill = make_action("Kill", "return function(arena) arena.entity_at(0, 0).die() end")
+    with pytest.raises(GameError, match="'missing'"):
+        game.step(kill, 100)
+    assert game.run_lua("return arena.tick()") == 0
 
 
 @pytest.mark.parametrize(
