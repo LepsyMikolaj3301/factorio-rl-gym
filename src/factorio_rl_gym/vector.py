@@ -89,6 +89,10 @@ class FactorioVectorEnv(gymnasium.vector.AsyncVectorEnv):
         self._games_times.append(self._returned_at - self._sent_at)
         return result
 
+    def call(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, ...]:
+        with _readable_process_errors():  # also covers render()
+            return super().call(name, *args, **kwargs)
+
     @property
     def timings(self) -> Timings:
         """How long the model and the games take."""
@@ -116,15 +120,17 @@ def start_envs(
     num_envs: int,
     ticks_per_step: int = 60,
     max_episode_steps: int | None = None,
+    render_mode: str | None = None,
     mods: str | os.PathLike[str] | None = None,
 ) -> FactorioVectorEnv:
     """Start ``num_envs`` servers on free ports and return a vector environment that owns them.
 
-    ``task`` is a :class:`Task` subclass, or any function that creates a task.
+    ``task`` is a :class:`Task` subclass, or any function that creates a task. With
+    ``render_mode="rgb_array"``, ``render()`` returns one picture per game.
     ``mods`` is a folder of Factorio mods, unpacked or zipped, for the servers to load.
     """
     servers = start_owned_servers(num_envs, mods=mods)
-    env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps)
+    env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps, render_mode)
     return FactorioVectorEnv(env_fns, servers)
 
 
@@ -169,9 +175,9 @@ def _measure_speed(envs: FactorioVectorEnv, policy: Callable[[Any], Any]) -> flo
 
 
 def _env_fns(
-    servers: list[OwnedServer], task: Callable[[], Task[Any, Any]], *limits: int | None
+    servers: list[OwnedServer], task: Callable[[], Task[Any, Any]], *settings: Any
 ) -> list[Callable[[], gymnasium.Env]]:
-    return [partial(_make_env, server.port, task, *limits) for server in servers]
+    return [partial(_make_env, server.port, task, *settings) for server in servers]
 
 
 def _make_env(
@@ -179,8 +185,9 @@ def _make_env(
     task: Callable[[], Task[Any, Any]],
     ticks_per_step: int,
     max_episode_steps: int | None,
+    render_mode: str | None = None,
 ) -> gymnasium.Env:
-    env = FactorioEnv(Game(connect(port)), task(), ticks_per_step)
+    env = FactorioEnv(Game(connect(port)), task(), ticks_per_step, render_mode)
     if max_episode_steps is None:
         return env
     return gymnasium.wrappers.TimeLimit(env, max_episode_steps)

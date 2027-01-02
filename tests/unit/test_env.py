@@ -26,6 +26,9 @@ class FakeGame:
         self.state = replace(self.state, tick=self.state.tick + ticks)
         return self.state, "blocked" if action else None
 
+    def render(self):
+        return "picture"
+
     def close(self):
         self.closed = True
 
@@ -87,6 +90,19 @@ def test_reset_asks_for_the_view_of_the_task(env, game):
 def test_step_needs_reset(env):
     with pytest.raises(RuntimeError, match="reset"):
         env.step(0)
+
+
+def test_render_returns_a_picture_only_if_asked_for(env, game):
+    env.reset()
+    with pytest.warns(UserWarning, match="rgb_array"):
+        assert env.render() is None
+    env = FactorioEnv(game, TickTask(), render_mode="rgb_array")
+    with pytest.raises(RuntimeError, match="reset"):
+        env.render()
+    env.reset()
+    assert env.render() == "picture"
+    with pytest.raises(ValueError, match="human"):
+        FactorioEnv(game, TickTask(), render_mode="human")
 
 
 def test_tasks_have_no_mask_and_no_end_by_default(env):

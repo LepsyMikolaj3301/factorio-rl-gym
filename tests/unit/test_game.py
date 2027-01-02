@@ -77,6 +77,16 @@ def test_a_map_can_replace_the_entity_list():
             use(state.entities)
 
 
+def test_render_draws_the_reply():
+    cells = base64.b64encode(zlib.compress(bytes([0, 1, 0, 0]))).decode()
+    colors = [[200, 200, 200], [1, 2, 3], [9, 9, 9]]
+    # Lua cannot tell an empty list from an empty object.
+    connection = FakeConnection({"tiles": cells, "colors": colors, "entities": {}})
+    image = Game(connection).render()
+    assert connection.requests == [{"operation": "render"}]
+    assert image[::32, ::32].tolist() == [[colors[0], colors[1]], [colors[0], colors[0]]]
+
+
 def test_a_map_has_at_most_255_names():
     View(map=["coal"] * 255)
     with pytest.raises(ValueError, match="255"):
