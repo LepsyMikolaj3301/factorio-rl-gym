@@ -36,7 +36,7 @@ def test_the_quick_start_runs_as_a_script(tmp_path):
 
 def test_the_readme_saves_images_between_episodes(tmp_path):
     script = tmp_path / "watch.py"
-    task = readme_example("(Task)").split("if __name__")[0]
+    task = readme_example("class KeepFurnaceBurning").split("if __name__")[0]
     script.write_text(task + readme_example("Image.fromarray"))
     result = subprocess.run(
         [sys.executable, script],
@@ -54,7 +54,7 @@ def test_the_readme_saves_images_between_episodes(tmp_path):
 
 def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
     namespace: dict[str, Any] = {}
-    exec(readme_example("(Task)"), namespace)
+    exec(readme_example("class KeepFurnaceBurning"), namespace)
     exec(readme_example("def make_env"), namespace)
     env = namespace["make_env"](live_server.port)
     check_env(env.unwrapped, skip_render_check=True)
@@ -74,8 +74,8 @@ def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server
 
 def test_the_readme_map_task_shows_the_furnace(live_server):
     namespace: dict[str, Any] = {}
-    exec(readme_example("(Task)"), namespace)
-    exec(readme_example("View("), namespace)
+    exec(readme_example("class KeepFurnaceBurning"), namespace)
+    exec(readme_example("class SeeTheFurnace"), namespace)
     game = Game(live_server.connect())
     env = FactorioEnv(game, namespace["SeeTheFurnace"](), render_mode="rgb_array")
     check_env(env)
@@ -83,4 +83,26 @@ def test_the_readme_map_task_shows_the_furnace(live_server):
     observation, reward, *_ = env.step(1)
     assert reward == 1
     assert np.argwhere(observation).tolist() == [[3, 3], [3, 4], [4, 3], [4, 4]]
+    env.close()
+
+
+def test_the_readme_defense_is_lost_by_waiting_and_held_by_striking(live_server):
+    namespace: dict[str, Any] = {"__name__": "readme"}
+    exec(readme_example("class Strike"), namespace)
+    env = FactorioEnv(Game(live_server.connect()), namespace["DefendTheChest"]())
+
+    def play(strike):
+        observation, _ = env.reset(seed=3)
+        steps = 0
+        terminated = False
+        while steps < 100 and not terminated:
+            observation, _, terminated, _, info = env.step(observation[1:] * strike)
+            assert info["rejected"] in (None, "missed")
+            steps += 1
+        return observation[0], steps
+
+    health, steps = play(strike=False)
+    assert (health, steps < 100) == (0, True)
+    assert play(strike=True) == (350, 100)
+    exec(readme_example("game.run_lua"), {"game": env.game})
     env.close()

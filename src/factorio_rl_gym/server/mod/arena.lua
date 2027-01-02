@@ -31,9 +31,27 @@ function arena.force()
   return game.forces.player
 end
 
+-- Game ticks since the reset.
+function arena.tick()
+  return game.tick - storage.started_at
+end
+
 -- What the agent carries.
 function arena.inventory()
   return storage.inventory
+end
+
+-- Brings back the checkerboard of lab tiles wherever something else, such as water, was laid.
+local function restore_tiles(surface)
+  local tiles = {}
+  local filter = { name = { "lab-dark-1", "lab-dark-2" }, invert = true }
+  for _, tile in pairs(surface.find_tiles_filtered(filter)) do
+    local x, y = tile.position.x, tile.position.y
+    tiles[#tiles + 1] = { name = "lab-dark-" .. (x + y) % 2 + 1, position = { x, y } }
+  end
+  if #tiles > 0 then
+    surface.set_tiles(tiles, false)
+  end
 end
 
 function arena.reset(scene)
@@ -45,6 +63,7 @@ function arena.reset(scene)
   for _, entity in pairs(surface.find_entities()) do
     entity.destroy()
   end
+  restore_tiles(surface)
   surface.clear_pollution()
   for _, patch in pairs(scene.resources) do
     for x = patch.x, patch.x + patch.width - 1 do
@@ -58,11 +77,12 @@ function arena.reset(scene)
     end
   end
 
-  local force = arena.force()
-  force.reset()
+  for _, force in pairs(game.forces) do
+    force.reset() -- also clears the statistics
+    force.reset_evolution()
+  end
   -- Unlocks everything without the productivity and speed bonuses that research would add.
-  force.enable_all_recipes()
-  force.get_item_production_statistics(surface).clear()
+  arena.force().enable_all_recipes()
 
   if storage.inventory then
     storage.inventory.destroy()
@@ -185,7 +205,7 @@ function arena.state()
   local inventory = {}
   add_contents(inventory, storage.inventory.get_contents())
   return {
-    tick = game.tick - storage.started_at,
+    tick = arena.tick(),
     inventory = inventory,
     entities = view.entities and entities() or nil,
     map = #view.map > 0 and map(view.map) or nil,

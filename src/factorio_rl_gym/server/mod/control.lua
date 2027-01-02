@@ -4,9 +4,10 @@
 -- exact number of ticks; `observe` returns the state once those ticks are done.
 
 local arena = require("arena")
+local custom = require("custom")
 local render = require("render")
 
--- Each file in actions/ handles one action type. A handler gets (arena, action) and returns
+-- Each file in actions/ handles one built-in action. A handler gets (arena, action) and returns
 -- nothing on success, or a message explaining why the game does not allow the action.
 local actions = {
   insert = require("actions.insert"),
@@ -22,23 +23,44 @@ local IDLE_SPEED = 60
 
 local operations = {}
 
-function operations.reset(request)
-  arena.check_view(request.view)
-  arena.reset(request.scene)
-  storage.view = request.view
+local function build(scene, view)
+  arena.check_view(view)
+  arena.reset(scene)
+  storage.view = view
   storage.ready_at = game.tick
+  if scene.lua then
+    custom.handler("Scene.lua", scene.lua)(arena, scene.lua_args)
+  end
+end
+
+function operations.reset(request)
+  custom.reset()
+  local ok, message = xpcall(build, custom.traceback, request.scene, request.view)
+  if not ok then
+    custom.failure = message
+  end
+  -- Last, because custom Lua may have changed them.
   game.ticks_to_run = 0 -- a client may have disconnected in the middle of a step
   game.tick_paused = true
   game.speed = IDLE_SPEED
-  return {}
+  return { error = custom.failure }
 end
 
 function operations.step(request)
+  if custom.failure then
+    return { error = custom.failure }
+  end
   local action = request.action
   local rejected
   if action then
-    local handler = actions[action.type] or error("unknown action type: " .. tostring(action.type))
-    rejected = handler(arena, action)
+    local name = action.name .. ".lua"
+    local handler = action.lua and custom.handler(name, action.lua)
+      or actions[action.name:lower()]
+      or error("unknown action: " .. action.name)
+    rejected = custom.checked(name, handler(arena, action.fields))
+    if rejected ~= nil and type(rejected) ~= "string" then
+      error(name .. " must return nothing, or a string if the action is rejected", 0)
+    end
   end
   storage.ready_at = game.tick + request.ticks
   if request.ticks > 0 then
@@ -49,11 +71,23 @@ function operations.step(request)
 end
 
 function operations.observe()
+  if custom.failure then
+    game.speed = IDLE_SPEED
+    return { error = custom.failure }
+  end
   if game.tick < storage.ready_at then
     return { pending = true }
   end
   game.speed = IDLE_SPEED
-  return { state = arena.state() }
+  local state = arena.state()
+  if storage.view.lua then
+    state.custom = custom.checked("View.lua", custom.handler("View.lua", storage.view.lua)(arena))
+  end
+  return { state = state }
+end
+
+function operations.run_lua(request)
+  return { result = custom.checked("run_lua", custom.run("run_lua", request.lua)) }
 end
 
 function operations.render()
@@ -68,7 +102,7 @@ commands.add_command("rl-gym", "Used by the factorio-rl-gym Python package.", fu
     local request = helpers.json_to_table(event.parameter or "") or error("invalid JSON")
     local operation = operations[request.operation]
       or error("unknown operation: " .. tostring(request.operation))
-    return operation(request)
-  end, debug.traceback)
-  rcon.print(helpers.table_to_json(ok and result or { error = result }))
+    return helpers.table_to_json(operation(request))
+  end, custom.traceback)
+  rcon.print(ok and result or helpers.table_to_json({ error = result }))
 end)
