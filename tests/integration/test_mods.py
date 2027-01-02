@@ -136,9 +136,20 @@ def test_a_mod_is_told_what_the_agent_places(tmp_path):
     stop_owned_servers(servers)
 
 
-def test_a_broken_mod_shows_its_error(tmp_path):
-    write_mod(tmp_path / "mods", "broken", control="error('my mistake')")
-    with pytest.raises(ServerError, match=r"exited:\n.*__broken__/control.lua:1: my mistake"):
+@pytest.mark.parametrize(
+    ("info", "message"),
+    [
+        ({}, r"exited:\n.*__broken__/control.lua:1: my mistake"),
+        ({"dependencies": ["not-there"]}, "Missing required dependency not-there"),
+        ({"factorio_version": "1.1"}, "Incompatible Factorio version"),
+    ],
+    ids=["script", "dependency", "version"],
+)
+def test_a_broken_mod_shows_its_error(tmp_path, info, message):
+    mod = write_mod(tmp_path / "mods", "broken", control="error('my mistake')")
+    written = json.loads((mod / "info.json").read_text())
+    (mod / "info.json").write_text(json.dumps({**written, **info}))
+    with pytest.raises(ServerError, match=message):
         start_owned_servers(1, mods=tmp_path / "mods")
 
 
