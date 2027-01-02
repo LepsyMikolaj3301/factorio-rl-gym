@@ -56,7 +56,7 @@ jobs:
       # Builds the wheel from the sdist, so testing the wheel covers both.
       - run: uv build
       - name: Run all tests against the wheel, on a real server
-        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with pillow pytest
+        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with pillow --with moviepy pytest
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dist

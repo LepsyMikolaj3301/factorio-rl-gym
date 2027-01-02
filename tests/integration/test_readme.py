@@ -6,11 +6,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import gymnasium
 import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
-from factorio_rl_gym import FactorioEnv, Game
+from factorio_rl_gym import FactorioEnv, Game, start_envs
 from factorio_rl_gym.game import Direction, Scene
 
 pytestmark = pytest.mark.live
@@ -51,6 +52,23 @@ def test_the_readme_saves_images_between_episodes(tmp_path):
     # An episode is 20 steps, and the step after it only starts the next one.
     names = {"episode-0-step-19.png", "episode-10-step-229.png"}
     assert {path.name for path in (tmp_path / "images").iterdir()} == names
+
+
+def test_the_readme_records_a_video(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    namespace: dict[str, Any] = {"gymnasium": gymnasium}
+    exec(readme_example("class KeepFurnaceBurning").split("if __name__")[0], namespace)
+    namespace["envs"] = start_envs(
+        namespace["KeepFurnaceBurning"], num_envs=2, max_episode_steps=3, render_mode="rgb_array"
+    )
+    exec(readme_example("RecordVideo("), namespace)
+    envs = namespace["envs"]
+    envs.reset(seed=0)
+    for _ in range(5):
+        envs.step(envs.action_space.sample())
+    envs.close()
+    [video] = (tmp_path / "videos").glob("*.mp4")
+    assert video.stat().st_size > 0
 
 
 def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):

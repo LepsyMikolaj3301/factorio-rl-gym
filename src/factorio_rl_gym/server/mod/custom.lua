@@ -133,6 +133,10 @@ function arena.on(event, handler)
           game.ticks_to_run = 0
         end
       end
+      if not game.tick_paused then -- a handler changed it, which also drops the rest of the step
+        game.tick_paused = true
+        game.ticks_to_run = custom.failure and 0 or math.max(0, storage.ready_at - game.tick)
+      end
     end)
     handlers[event] = list
   end

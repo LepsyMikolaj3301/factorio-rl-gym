@@ -122,14 +122,16 @@ def start_envs(
     max_episode_steps: int | None = None,
     render_mode: str | None = None,
     mods: str | os.PathLike[str] | None = None,
+    ready_timeout: float = 120.0,
 ) -> FactorioVectorEnv:
     """Start ``num_envs`` servers on free ports and return a vector environment that owns them.
 
     ``task`` is a :class:`Task` subclass, or any function that creates a task. With
     ``render_mode="rgb_array"``, ``render()`` returns one picture per game.
     ``mods`` is a folder of Factorio mods, unpacked or zipped, for the servers to load.
+    They must all be ready within ``ready_timeout`` seconds.
     """
-    servers = start_owned_servers(num_envs, mods=mods)
+    servers = start_owned_servers(num_envs, ready_timeout, mods)
     env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps, render_mode)
     return FactorioVectorEnv(env_fns, servers)
 
@@ -141,6 +143,7 @@ def find_num_envs(
     max_episode_steps: int | None = None,
     counts: Sequence[int] = (1, 2, 4, 8),
     mods: str | os.PathLike[str] | None = None,
+    ready_timeout: float = 120.0,
 ) -> int:
     """Try each number of environments for two seconds and return the one with most steps/s.
 
@@ -148,7 +151,7 @@ def find_num_envs(
     The other arguments are those of :func:`start_envs`.
     """
     speeds: dict[int, float] = {}
-    servers = start_owned_servers(max(counts), mods=mods)
+    servers = start_owned_servers(max(counts), ready_timeout, mods)
     try:
         env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps)
         for count in counts:

@@ -212,7 +212,8 @@ Each string returns a function:
 - **`Scene.lua`**: `function(arena, args)`, called at the end of every reset, with `Scene.lua_args`.
 - **`View.lua`**: `function(arena)`, called after every step. What it returns becomes
   `state.custom`: numbers, text, booleans, and tables of these. An empty table arrives as `{}`, also
-  where you expect a list.
+  where you expect a list. Number keys other than 1 to n arrive as text: `{ [57] = 1 }` becomes
+  `{"57": 1}`. The same happens to number keys in `lua_args`.
 
 They can use all of Factorio's API except `script` and `rcon`, and these functions:
 
@@ -231,7 +232,7 @@ They can use all of Factorio's API except `script` and `rcon`, and these functio
 **What lasts.** Global variables, such as `chest` above, are shared by all your Lua. They, the
 handlers and the loaded code are gone at the next reset, which also restores tiles, removes all
 entities on the surface and resets every force's research, evolution and statistics. Other changes
-stay until you undo them: forces you created, `game.map_settings`, settings of the surface such as
+stay until you undo them: `lab-dark-1` and `lab-dark-2` tiles you laid, forces you created, `game.map_settings`, settings of the surface such as
 `peaceful_mode`, and other surfaces. If you need them, set them in every scene. Do not replace
 functions in `arena` or in Lua's own tables such as `table`, and do not add console commands: that
 lasts until the server restarts and can break the package.
@@ -332,8 +333,8 @@ tiles like any other. All servers read the same folder and never change it.
   Buildings of a mod that does not listen to it may do nothing. What a mod remembers is not cleared by
   `reset`, so its episodes may depend on earlier ones.
 - Every server loads the mods itself, so large ones make starting slower and take memory once per
-  server. All servers must be ready within two minutes; only `start_servers` and
-  `start_owned_servers` can wait longer, with `ready_timeout`.
+  server. All servers must be ready within two minutes. In Python, `ready_timeout` changes that; it is
+  in seconds.
 
 Only small mods made for the tests have been tried, not mods from the portal.
 

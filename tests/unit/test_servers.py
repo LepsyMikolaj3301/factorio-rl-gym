@@ -106,6 +106,12 @@ def test_a_wrong_mods_folder_starts_nothing(docker, tmp_path, start):
     (tmp_path / "info.json").touch()
     with pytest.raises(ValueError, match="itself a mod"):
         start(1, mods=tmp_path)
+    with pytest.raises(ValueError, match="empty"):
+        start(1, mods="")
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0)
+    with pytest.raises(ValueError, match="closed/mods"):  # not a PermissionError
+        start(1, mods=closed / "mods")
     assert docker.calls == []
 
 
@@ -227,6 +233,16 @@ def test_a_long_crash_log_is_cut_to_the_error():
     error = ["0.2 Error Util.cpp:81: my mistake", *trace]
     assert servers._useful_part("\n".join([*noise, *error])) == "\n".join(error)
     assert servers._useful_part("\n".join(noise)) == "\n".join(noise[-20:])
+    harmless = ["0.0 Error not important", *noise, *noise]
+    shown = servers._useful_part("\n".join([*harmless, *error])).splitlines()
+    assert shown == [*harmless[:50], "[...]", *error[-20:]]
+
+
+def test_docker_output_that_is_not_text_is_readable(monkeypatch, tmp_path):
+    (tmp_path / "docker").write_text("#!/bin/sh\nprintf 'bad \\377 byte'\n")
+    (tmp_path / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    assert servers._docker("logs") == "bad \ufffd byte"
 
 
 def test_slow_server_times_out(docker):

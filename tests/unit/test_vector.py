@@ -46,7 +46,7 @@ def stopped(monkeypatch):
     """Replaces Docker. Returns the server lists that were stopped."""
     stopped: list[list[Server]] = []
 
-    def start(count, mods):
+    def start(count, ready_timeout, mods):
         return [Server(f"{mods or 'fake'}-{i}", i) for i in range(count)]
 
     def stop(servers):

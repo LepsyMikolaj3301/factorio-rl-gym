@@ -82,10 +82,16 @@ class OwnedServer(Server):
 
 
 def _useful_part(log: str) -> str:
-    """Return what follows Factorio's first error, or the end of the log if it shows none."""
+    """Return what follows Factorio's first error, or the end of the log if it shows none.
+
+    A mod can log a harmless error long before the real one, so the end is always included.
+    """
     lines = log.splitlines()
     first_error = next((i for i, line in enumerate(lines) if " Error " in line), -20)
-    return "\n".join(lines[first_error:])
+    lines = lines[first_error:]
+    if len(lines) > 70:
+        lines = [*lines[:50], "[...]", *lines[-20:]]
+    return "\n".join(lines)
 
 
 _lifelines: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()
@@ -111,7 +117,12 @@ def _docker(*args: str) -> str:
         # In its own session, docker does not get the terminal's Ctrl-C, which could end it halfway
         # and hide whether it did its work.
         result = subprocess.run(
-            ["docker", *args], capture_output=True, text=True, check=False, start_new_session=True
+            ["docker", *args],
+            capture_output=True,
+            text=True,
+            errors="replace",  # mods can log anything
+            check=False,
+            start_new_session=True,
         )
     except FileNotFoundError as error:
         raise ServerError("Docker is not installed or not on PATH") from error
@@ -262,11 +273,16 @@ def _prepare(count: int) -> None:
 def _mods_mount(mods: str | os.PathLike[str] | None) -> list[str]:
     if mods is None:
         return []
+    if not os.fspath(mods):  # would mean the current directory
+        raise ValueError("the path of the mods folder is empty")
     folder = Path(mods).expanduser().resolve()
-    if not folder.is_dir():
-        raise ValueError(f"mods folder not found: {folder}")
-    if (folder / "info.json").exists():  # Factorio would silently ignore it
-        raise ValueError(f"{folder} is itself a mod; pass the folder that contains it")
+    try:
+        if not folder.is_dir():
+            raise ValueError(f"mods folder not found: {folder}")
+        if (folder / "info.json").exists():  # Factorio would silently ignore it
+            raise ValueError(f"{folder} is itself a mod; pass the folder that contains it")
+    except OSError as error:
+        raise ValueError(f"cannot read the mods folder {folder}: {error.strerror}") from error
     # The quotes are CSV syntax, for paths with a comma. --volume would split paths at a colon.
     source = str(folder).replace('"', '""')
     return ["--mount", f'type=bind,"source={source}",target=/rl-gym-mods,readonly']
