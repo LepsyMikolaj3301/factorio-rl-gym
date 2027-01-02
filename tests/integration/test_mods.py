@@ -11,13 +11,14 @@ import numpy as np
 import pytest
 
 from factorio_rl_gym import Task, start_envs
-from factorio_rl_gym.game import Insert, Place, Scene, View
+from factorio_rl_gym.game import Game, Insert, Place, Scene, View
 from factorio_rl_gym.servers import (
     ServerError,
     _docker,
     _wait_until_ready,
     start_owned_servers,
     start_servers,
+    stop_owned_servers,
     stop_servers,
 )
 
@@ -119,6 +120,20 @@ def test_a_server_with_mods_can_be_restarted(tmp_path):
         _wait_until_ready(servers, timeout=60)
     finally:
         stop_servers(servers)
+
+
+def test_a_mod_is_told_what_the_agent_places(tmp_path):
+    fill = """script.on_event(defines.events.script_raised_built, function(event)
+      event.entity.insert({ name = "coal", count = 1 })
+    end)"""
+    write_mod(tmp_path / "mods", "filler", control=fill)
+    servers = start_owned_servers(1, mods=tmp_path / "mods")
+    game = Game(servers[0].connect())
+    game.reset(Scene(size=4, inventory={"wooden-chest": 1}))
+    state, _ = game.step(Place("wooden-chest", 1, 1), 0)
+    assert state.entities[0].items == {"coal": 1}
+    game.close()
+    stop_owned_servers(servers)
 
 
 def test_a_broken_mod_shows_its_error(tmp_path):

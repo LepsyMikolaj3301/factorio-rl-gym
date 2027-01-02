@@ -103,8 +103,11 @@ function arena.contains(left, top, width, height)
   return left >= 0 and top >= 0 and left + width <= storage.size and top + height <= storage.size
 end
 
--- The agent's entity covering a tile, or nil.
+-- The agent's entity covering a tile of the play area, or nil.
 function arena.entity_at(x, y)
+  if not arena.contains(x, y, 1, 1) then
+    return nil
+  end
   return arena.surface().find_entities_filtered({
     area = { { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } },
     force = arena.force(),

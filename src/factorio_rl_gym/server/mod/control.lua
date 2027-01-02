@@ -10,9 +10,20 @@ local render = require("render")
 -- Each file in actions/ handles one built-in action. A handler gets (arena, action) and returns
 -- nothing on success, or a message explaining why the game does not allow the action.
 local actions = {
+  copysettings = require("actions.copysettings"),
   insert = require("actions.insert"),
+  limitslots = require("actions.limitslots"),
+  mine = require("actions.mine"),
   place = require("actions.place"),
+  placetile = require("actions.placetile"),
   remove = require("actions.remove"),
+  removetile = require("actions.removetile"),
+  repair = require("actions.repair"),
+  rotate = require("actions.rotate"),
+  setfilters = require("actions.setfilters"),
+  setrecipe = require("actions.setrecipe"),
+  setsplitter = require("actions.setsplitter"),
+  setwire = require("actions.setwire"),
   take = require("actions.take"),
 }
 
