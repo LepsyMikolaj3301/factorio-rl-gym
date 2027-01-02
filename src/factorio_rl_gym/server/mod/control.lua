@@ -5,6 +5,7 @@
 
 local arena = require("arena")
 local custom = require("custom")
+local render = require("render")
 
 -- Each file in actions/ handles one built-in action. A handler gets (arena, action) and returns
 -- nothing on success, or a message explaining why the game does not allow the action.
@@ -87,6 +88,10 @@ end
 
 function operations.run_lua(request)
   return { result = custom.checked("run_lua", custom.run("run_lua", request.lua)) }
+end
+
+function operations.render()
+  return render(arena)
 end
 
 commands.add_command("rl-gym", "Used by the factorio-rl-gym Python package.", function(event)

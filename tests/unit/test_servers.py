@@ -87,6 +87,28 @@ def test_servers_are_published_on_localhost_only(docker):
     assert create[create.index("--publish") + 1].startswith("127.0.0.1:")
 
 
+def test_the_mods_folder_is_mounted_by_its_absolute_path(docker, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / 'my "mods"').mkdir()
+    for mods in ('my "mods"', '~/my "mods"', tmp_path / 'my "mods"'):
+        start_servers(1, mods=mods)
+        [create] = [call for call in docker.calls if call[0] == "create"]
+        mount = create[create.index("--mount") + 1]
+        assert mount == f'type=bind,"source={tmp_path}/my ""mods""",target=/rl-gym-mods,readonly'
+        docker.calls.clear()
+
+
+@pytest.mark.parametrize("start", [start_servers, start_owned_servers])
+def test_a_wrong_mods_folder_starts_nothing(docker, tmp_path, start):
+    with pytest.raises(ValueError, match=r"not found: .*/missing"):
+        start(1, mods=tmp_path / "missing")
+    (tmp_path / "info.json").touch()
+    with pytest.raises(ValueError, match="itself a mod"):
+        start(1, mods=tmp_path)
+    assert docker.calls == []
+
+
 def test_failed_start_removes_everything_it_created(docker):
     docker.fail_start_of = "factorio-rl-gym-5001"
     with pytest.raises(ServerError, match="already allocated"):
@@ -197,6 +219,14 @@ def test_crashed_server_reports_its_log(docker, monkeypatch):
     docker.running = "false"
     with pytest.raises(ServerError, match="the reason"):
         start_servers(1)
+
+
+def test_a_long_crash_log_is_cut_to_the_error():
+    noise = [f"0.1 Info {i}" for i in range(30)]
+    trace = [f"stack {i}" for i in range(30)]
+    error = ["0.2 Error Util.cpp:81: my mistake", *trace]
+    assert servers._useful_part("\n".join([*noise, *error])) == "\n".join(error)
+    assert servers._useful_part("\n".join(noise)) == "\n".join(noise[-20:])
 
 
 def test_slow_server_times_out(docker):

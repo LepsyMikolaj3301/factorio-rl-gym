@@ -58,7 +58,7 @@ class Server:
         """Return the end of the log if the server is no longer running."""
         if _docker("inspect", "--format", "{{.State.Running}}", self.name) == "true":
             return None
-        return _docker("logs", "--tail", "20", self.name)
+        return _useful_part(_docker("logs", self.name))
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,14 @@ class OwnedServer(Server):
         if self._process.poll() is None:
             return None
         self._log.seek(0)
-        return "\n".join(self._log.read().decode(errors="replace").splitlines()[-20:])
+        return _useful_part(self._log.read().decode(errors="replace"))
+
+
+def _useful_part(log: str) -> str:
+    """Return what follows Factorio's first error, or the end of the log if it shows none."""
+    lines = log.splitlines()
+    first_error = next((i for i, line in enumerate(lines) if " Error " in line), -20)
+    return "\n".join(lines[first_error:])
 
 
 _lifelines: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()
@@ -114,12 +121,17 @@ def _docker(*args: str) -> str:
 
 
 def start_servers(
-    count: int = 1, first_port: int = DEFAULT_PORT, ready_timeout: float = 120.0
+    count: int = 1,
+    first_port: int = DEFAULT_PORT,
+    ready_timeout: float = 120.0,
+    mods: str | os.PathLike[str] | None = None,
 ) -> list[Server]:
     """Start ``count`` servers on consecutive ports and wait until they accept commands.
 
+    ``mods`` is a folder of Factorio mods, unpacked or zipped, for the servers to load.
     If any server fails, all servers started by this call are removed again.
     """
+    mount = _mods_mount(mods)
     _prepare(count)
     servers = [Server(f"{LABEL}-{port}", port) for port in range(first_port, first_port + count)]
     # Only these are removed on failure: a refused name may belong to a server already running.
@@ -127,7 +139,7 @@ def start_servers(
     failed = threading.Event()
 
     def start(server: Server) -> None:
-        _docker("create", *_create_args(server))
+        _docker("create", *mount, *_create_args(server))
         created.append(server)
         if failed.is_set():  # a second Ctrl-C let the cleanup run before this container existed
             stop_servers([server])
@@ -146,20 +158,26 @@ def start_servers(
     return servers
 
 
-def start_owned_servers(count: int, ready_timeout: float = 120.0) -> list[OwnedServer]:
-    """Start servers on free ports that end with this process, however it ends."""
+def start_owned_servers(
+    count: int, ready_timeout: float = 120.0, mods: str | os.PathLike[str] | None = None
+) -> list[OwnedServer]:
+    """Start servers on free ports that end with this process, however it ends.
+
+    ``mods`` is the same as for :func:`start_servers`.
+    """
     # Starting the workers would fail with the same advice, but only after starting more servers.
     if getattr(multiprocessing.current_process(), "_inheriting", False):
         raise RuntimeError(
             "a worker process imported your script and reached the code that starts servers; "
             'put that code under `if __name__ == "__main__":`'
         )
+    mount = _mods_mount(mods)
     _prepare(count)
     first_port = _free_ports(count)
     servers: list[OwnedServer] = []
     try:
         for port in range(first_port, first_port + count):
-            servers.append(_run_owned(Server(f"{LABEL}-{port}", port)))
+            servers.append(_run_owned(Server(f"{LABEL}-{port}", port), mount))
         for server in servers:
             # Without this line docker failed, and the port may lead to somebody else's server.
             if not server._started.readline():
@@ -191,10 +209,10 @@ def _is_free(port: int) -> bool:
     return True
 
 
-def _run_owned(server: Server) -> OwnedServer:
+def _run_owned(server: Server, mount: list[str]) -> OwnedServer:
     log = tempfile.TemporaryFile()  # noqa: SIM115 (not a pipe: nobody reads it, so it would fill up)
     process = subprocess.Popen(
-        ["docker", "run", "--rm", "--interactive", *_create_args(server), "owned"],
+        ["docker", "run", "--rm", "--interactive", *mount, *_create_args(server), "owned"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,  # carries only one line, see start.sh
         stderr=log,
@@ -239,6 +257,19 @@ def _prepare(count: int) -> None:
         _docker("image", "inspect", IMAGE)
     except ServerError:
         _docker("pull", IMAGE)
+
+
+def _mods_mount(mods: str | os.PathLike[str] | None) -> list[str]:
+    if mods is None:
+        return []
+    folder = Path(mods).expanduser().resolve()
+    if not folder.is_dir():
+        raise ValueError(f"mods folder not found: {folder}")
+    if (folder / "info.json").exists():  # Factorio would silently ignore it
+        raise ValueError(f"{folder} is itself a mod; pass the folder that contains it")
+    # The quotes are CSV syntax, for paths with a comma. --volume would split paths at a colon.
+    source = str(folder).replace('"', '""')
+    return ["--mount", f'type=bind,"source={source}",target=/rl-gym-mods,readonly']
 
 
 def _create_args(server: Server) -> list[str]:
