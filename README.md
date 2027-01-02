@@ -326,9 +326,9 @@ tiles like any other. All servers read the same folder and never change it.
   Factorio skips folders and `.zip` files it does not recognize as mods; their names are then unknown.
 - **Files:** other users of the machine must be able to read the folder, because the server runs as
   its own user. Only relative symbolic links that stay inside the folder work.
-- **Scripts of mods** are not told when an agent places an entity, so buildings that a mod controls by
-  script may do nothing. What a mod remembers is not cleared by `reset`, so its episodes may depend on
-  earlier ones.
+- **Scripts of mods** are told that an agent placed an entity by the event `script_raised_built`.
+  Buildings of a mod that does not listen to it may do nothing. What a mod remembers is not cleared by
+  `reset`, so its episodes may depend on earlier ones.
 - Every server loads the mods itself, so large ones make starting slower and take memory once per
   server. All servers must be ready within two minutes; only `start_servers` and
   `start_owned_servers` can wait longer, with `ready_timeout`.
