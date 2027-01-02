@@ -1,5 +1,6 @@
 """Parallel environments that bring their own servers."""
 
+import os
 import statistics
 import time
 from collections import deque
@@ -120,13 +121,15 @@ def start_envs(
     ticks_per_step: int = 60,
     max_episode_steps: int | None = None,
     render_mode: str | None = None,
+    mods: str | os.PathLike[str] | None = None,
 ) -> FactorioVectorEnv:
     """Start ``num_envs`` servers on free ports and return a vector environment that owns them.
 
     ``task`` is a :class:`Task` subclass, or any function that creates a task. With
     ``render_mode="rgb_array"``, ``render()`` returns one picture per game.
+    ``mods`` is a folder of Factorio mods, unpacked or zipped, for the servers to load.
     """
-    servers = start_owned_servers(num_envs)
+    servers = start_owned_servers(num_envs, mods=mods)
     env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps, render_mode)
     return FactorioVectorEnv(env_fns, servers)
 
@@ -137,13 +140,15 @@ def find_num_envs(
     ticks_per_step: int = 60,
     max_episode_steps: int | None = None,
     counts: Sequence[int] = (1, 2, 4, 8),
+    mods: str | os.PathLike[str] | None = None,
 ) -> int:
     """Try each number of environments for two seconds and return the one with most steps/s.
 
     ``policy`` maps a batch of observations to a batch of actions: the model's forward pass.
+    The other arguments are those of :func:`start_envs`.
     """
     speeds: dict[int, float] = {}
-    servers = start_owned_servers(max(counts))
+    servers = start_owned_servers(max(counts), mods=mods)
     try:
         env_fns = _env_fns(servers, task, ticks_per_step, max_episode_steps)
         for count in counts:
