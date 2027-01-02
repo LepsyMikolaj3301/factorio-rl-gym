@@ -34,7 +34,15 @@ requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pillow", "pre-commit", "pytest", "pytest-cov", "ruff", "ty"]
+dev = [
+    "moviepy>=2.2.1",
+    "pillow",
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "ty",
+]
 
 [tool.ruff]
 line-length = 100

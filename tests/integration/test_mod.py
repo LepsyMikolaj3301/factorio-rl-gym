@@ -253,6 +253,21 @@ def test_render_shows_the_whole_arena_and_changes_nothing(game):
     assert arrow[:, :15].sum() > arrow[:, 15:].sum() > 0
 
 
+def test_render_shows_ore_and_where_belts_and_drills_point(game):
+    inventory = {"transport-belt": 1, DRILL: 1}
+    ore = [ResourcePatch("iron-ore", 0, 0, 1, 1), ResourcePatch("iron-ore", 4, 4, 2, 2)]
+    game.reset(Scene(8, ore, inventory))
+    assert game.step(Place("transport-belt", 2, 2, Direction.EAST), 0)[1] is None
+    assert game.step(Place(DRILL, 4, 4, Direction.EAST), 0)[1] is None
+    image = game.render()
+    red, green, blue = image[16, 16].tolist()
+    assert red < green < blue  # the map shows iron ore in a light blue
+    for middle_x, middle_y in [(80, 80), (160, 160)]:
+        area = image[middle_y - 14 : middle_y + 14, middle_x - 14 : middle_x + 14]
+        arrow = (area == 40).all(axis=2)
+        assert arrow[:, :14].sum() > arrow[:, 14:].sum() > 0  # wide on the left: points east
+
+
 def test_render_shows_a_building_above_the_oil_it_covers(game):
     oil = [ResourcePatch("crude-oil", 3, 3, 1, 1), ResourcePatch("crude-oil", 7, 7, 1, 1)]
     game.reset(Scene(size=8, resources=oil, inventory={"pumpjack": 1}))
