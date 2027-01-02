@@ -52,7 +52,18 @@ class FactorioEnv[Observation, Choice](gymnasium.Env[Observation, Choice]):
     no time limit of their own; add one with ``gymnasium.wrappers.TimeLimit``.
     """
 
-    def __init__(self, game: Game, task: Task[Observation, Choice], ticks_per_step: int = 60):
+    metadata: dict[str, Any] = {"render_modes": ["rgb_array"], "render_fps": 10}  # noqa: RUF012
+
+    def __init__(
+        self,
+        game: Game,
+        task: Task[Observation, Choice],
+        ticks_per_step: int = 60,
+        render_mode: str | None = None,
+    ):
+        if render_mode not in (None, *self.metadata["render_modes"]):
+            raise ValueError(f"unknown render mode {render_mode!r}, use 'rgb_array'")
+        self.render_mode = render_mode
         self.game = game
         self.task = task
         self.ticks_per_step = ticks_per_step
@@ -89,6 +100,14 @@ class FactorioEnv[Observation, Choice](gymnasium.Env[Observation, Choice]):
     def action_masks(self) -> np.ndarray | None:
         """Return the task's action mask; sb3-contrib's MaskablePPO looks for this name."""
         return self.task.action_mask(self.state)
+
+    def render(self) -> np.ndarray | None:
+        """Return a picture of the arena, or ``None`` without ``render_mode="rgb_array"``."""
+        if self.render_mode is None:
+            gymnasium.logger.warn('render() needs an environment made with render_mode="rgb_array"')
+            return None
+        _ = self.state  # raises before the first reset
+        return self.game.render()
 
     def close(self) -> None:
         self.game.close()

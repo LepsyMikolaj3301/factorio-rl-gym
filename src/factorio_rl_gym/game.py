@@ -13,6 +13,8 @@ from typing import Any, ClassVar, Literal, Protocol
 import numpy as np
 from factorio_rcon import RCONBaseError
 
+from factorio_rl_gym.render import draw
+
 _POLL_INTERVAL = 0.0005
 
 
@@ -348,6 +350,11 @@ class Game:
         It can use ``arena``, and the globals that other custom Lua has set since the reset.
         """
         return self._call("run_lua", lua=lua).get("result")
+
+    def render(self) -> np.ndarray:
+        """Return a picture of the whole arena as an RGB array. Does not change the game."""
+        reply = self._call("render")
+        return draw(_decode_map(reply["tiles"]), reply["colors"], reply["entities"])
 
     def close(self) -> None:
         self._connection.close()

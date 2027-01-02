@@ -215,6 +215,56 @@ def test_map_shows_entities_ore_water_and_enemies(game):
         len(state.entities)
 
 
+def test_render_shows_the_whole_arena_and_changes_nothing(game):
+    scene = Scene(
+        size=8,
+        resources=[ResourcePatch("coal", 0, 0, 2, 1)],
+        inventory={FURNACE: 1, "burner-inserter": 1, "coal": 1},
+    )
+    game.reset(scene)
+    game.run_lua("""
+        local surface = arena.surface()
+        surface.set_tiles({{name = "water", position = {7, 1}}})
+        surface.create_entity({name = "small-biter", position = {1.5, 6.5}, force = "enemy"})
+        surface.create_entity({name = "small-biter", position = {-0.1, 6.5}, force = "enemy"})
+        for name, position in pairs({["stone-furnace"] = {5, 6}, ["straight-rail"] = {3, 5}}) do
+          surface.create_entity({name = name, position = position, force = "player"}).die()
+        end
+    """)
+    game.step(Place(FURNACE, 4, 2), 0)
+    before, _ = game.step(Place("burner-inserter", 6, 2, Direction.WEST), 0)
+    image = game.render()
+    assert game.step(None, 0)[0] == before
+    assert image.shape == (256, 256, 3)
+
+    def color(x, y):  # beside the arrow
+        return tuple(image[y * 32 + 4, x * 32 + 4].tolist())
+
+    floor, coal, furnace = color(7, 7), (0, 0, 0), (240, 125, 30)
+    red, green, blue = color(7, 1)
+    assert red < green < blue  # water
+    assert color(1, 6)[0] == 255 > 100 > max(color(1, 6)[1:])  # red, an enemy
+    assert [color(x, 0) for x in range(3)] == [coal, coal, floor]
+    assert [color(x, 3) for x in range(3, 7)] == [floor, furnace, furnace, floor]
+    destroyed = [color(x, y) for x in range(2, 6) for y in range(4, 7)]
+    assert destroyed == [floor] * 12
+    # Facing west, an inserter takes from the west and its arrow points east, where it widens left.
+    arrow = (image[64:96, 192:224] == 40).all(axis=2)[1:-1, 1:-1]
+    assert arrow[:, :15].sum() > arrow[:, 15:].sum() > 0
+
+
+def test_render_shows_a_building_above_the_oil_it_covers(game):
+    oil = [ResourcePatch("crude-oil", 3, 3, 1, 1), ResourcePatch("crude-oil", 7, 7, 1, 1)]
+    game.reset(Scene(size=8, resources=oil, inventory={"pumpjack": 1}))
+    bare = game.render()[4::32, 4::32]
+    assert (bare[2:5, 2:5] == bare[7, 7]).all()
+    assert (bare[6:, 6:] == bare[7, 7]).all()  # cut off by the edge
+    _, rejected = game.step(Place("pumpjack", 2, 2), 0)
+    assert rejected is None
+    covered = game.render()[4::32, 4::32]
+    assert (covered[2:5, 2:5] != bare[7, 7]).any(axis=2).all()
+
+
 def test_map_keeps_an_entity_that_is_partly_outside(game):
     game.reset(Scene(size=4), View(map=["biter-spawner"]))
     game.run_lua('arena.surface().create_entity({name = "biter-spawner", position = {-0.5, 4.5}})')

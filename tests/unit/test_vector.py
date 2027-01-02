@@ -46,8 +46,8 @@ def stopped(monkeypatch):
     """Replaces Docker. Returns the server lists that were stopped."""
     stopped: list[list[Server]] = []
 
-    def start(count):
-        return [Server(f"fake-{i}", i) for i in range(count)]
+    def start(count, mods):
+        return [Server(f"{mods or 'fake'}-{i}", i) for i in range(count)]
 
     def stop(servers):
         if servers:
@@ -120,6 +120,16 @@ def test_a_process_that_dies_is_a_readable_error_and_can_be_closed(stopped):
     envs.close()
 
 
+def test_a_process_that_died_is_a_readable_error_when_rendering(stopped):
+    envs = start_envs(TASK, num_envs=2)
+    envs.reset()
+    envs.processes[1].kill()
+    envs.processes[1].join()
+    with pytest.raises(ServerError, match="ended unexpectedly"):
+        envs.render()
+    envs.close()
+
+
 def test_timings_separate_the_model_from_the_games(stopped, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(vector, "time", clock)
@@ -154,8 +164,10 @@ def test_the_fastest_number_of_environments_wins(stopped, monkeypatch):
         clock.now += seconds[len(observations)]
         return observations * 0
 
-    assert find_num_envs(TASK, policy, counts=(1, 2, 4)) == 2
-    assert [len(servers) for servers in stopped] == [4]
+    assert find_num_envs(TASK, policy, counts=(1, 2, 4), mods="a") == 2
+    assert [[server.name for server in servers] for servers in stopped] == [
+        ["a-0", "a-1", "a-2", "a-3"]
+    ]
 
 
 def test_the_readme_finds_a_number_of_games(stopped, monkeypatch):

@@ -34,7 +34,7 @@ requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pre-commit", "pytest", "pytest-cov", "ruff", "ty"]
+dev = ["pillow", "pre-commit", "pytest", "pytest-cov", "ruff", "ty"]
 
 [tool.ruff]
 line-length = 100
