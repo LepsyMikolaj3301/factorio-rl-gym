@@ -214,7 +214,7 @@ Each string returns a function:
   `state.custom`: numbers, text, booleans, and tables of these. An empty table arrives as `{}`, also
   where you expect a list.
 
-They can use all of Factorio's API except `script`, and these functions:
+They can use all of Factorio's API except `script` and `rcon`, and these functions:
 
 | Function | |
 |---|---|
@@ -225,7 +225,7 @@ They can use all of Factorio's API except `script`, and these functions:
 | `arena.contains(x, y, width, height)` | whether a rectangle of tiles is inside the play area |
 | `arena.entity_at(x, y)` | the agent's entity on a tile of the play area, or `nil` |
 | `arena.tick()` | game ticks since the reset |
-| `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks |
+| `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks, a whole number |
 | `arena.on(defines.events.…, handler)` | calls `handler(event)` on every such [event](https://lua-api.factorio.com/2.0.73/events.html) |
 
 **What lasts.** Global variables, such as `chest` above, are shared by all your Lua. They, the
@@ -253,6 +253,89 @@ To try things out, for example in a notebook, `game.run_lua` runs code once and 
 ```python
 game.run_lua("return #arena.surface().find_entities_filtered({ force = 'enemy' })")
 ```
+
+## Watching the agent
+
+With `render_mode="rgb_array"`, `render()` returns pictures of the games as they are now. This saves
+one at the end of every tenth episode of the first game (needs `pip install pillow`):
+
+```python
+from pathlib import Path
+
+from PIL import Image
+
+if __name__ == "__main__":
+    envs = start_envs(KeepFurnaceBurning, num_envs=4, max_episode_steps=20, render_mode="rgb_array")
+    envs.reset(seed=0)
+    Path("images").mkdir(exist_ok=True)
+    episode = 0
+    for step in range(300):
+        *_, terminated, truncated, _ = envs.step(envs.action_space.sample())
+        if terminated[0] or truncated[0]:
+            if episode % 10 == 0:
+                Image.fromarray(envs.render()[0]).save(f"images/episode-{episode}-step-{step}.png")
+            episode += 1
+    envs.close()
+```
+
+`envs.render()` returns one picture per game. To save them all, put the number of the game in the
+file name too.
+
+For videos of whole episodes, use Gymnasium's wrapper (needs Gymnasium 1.2.1 or later and
+`pip install moviepy`):
+
+```python
+envs = gymnasium.wrappers.vector.RecordVideo(
+    envs, "videos", record_first_only=True, episode_trigger=lambda episode: episode % 10 == 0
+)
+```
+
+A single `FactorioEnv` also takes `render_mode` and works with `gymnasium.wrappers.RecordVideo`.
+With Stable-Baselines3, record only one of the environments or give each its own folder.
+
+- The picture is a map drawn from colored rectangles, not a screenshot, which a server cannot take.
+  It shows the whole arena, whatever the task's `view` contains. Arrows show where belts, inserters
+  and drills move things, and which way other buildings with a direction face. They are left out in
+  arenas larger than 128x128.
+- Most colors are those of the game's own map: ore, water, belts, and red for enemies. Furnaces are
+  orange, chests brown, inserters green, drills turquoise, labs purple and power poles white.
+  Other buildings may share a color, and the contents of buildings are not shown.
+- Rendering costs nothing until you call `render()`, and it does not change the game. A picture takes
+  a few ms in a small world. In a 256x256 arena, 40,000 ore tiles take about 0.15 s and 40,000 belts
+  about 1.7 s. Every game draws one, also when only the first is saved.
+
+## Using Factorio mods
+
+Put the mods in a folder, unpacked or as the `.zip` files from the
+[mod portal](https://mods.factorio.com), and pass the folder:
+
+```python
+envs = start_envs(MyTask, num_envs=4, mods="./my-mods")
+```
+
+`find_num_envs`, `start_servers` and `start_owned_servers` take the same `mods`, and the command line
+has `factorio-rl-gym start --mods ./my-mods`. Tasks use the names of a mod's items, entities and
+tiles like any other. All servers read the same folder and never change it.
+
+- **What is loaded:** every mod in the folder. If it has a `mod-list.json`, like Factorio's own mods
+  folder, mods switched off there stay off. Settings in a `mod-settings.dat` are used.
+- **Space Age**, Quality and Elevated Rails are off unless that `mod-list.json` switches them on. A mod
+  that needs one of them does not start without it. Playing with them on is untested.
+- **Errors:** a mod that fails to load, because it is broken, misses a dependency or is for another
+  Factorio version, raises a `ServerError` with Factorio's message. If a mod fails later, during play,
+  the server ends and you get a `GameError` about the lost connection, without the reason.
+- **Not checked for you:** mods must support Factorio 2.0, and dependencies are not downloaded.
+  Factorio skips folders and `.zip` files it does not recognize as mods; their names are then unknown.
+- **Files:** other users of the machine must be able to read the folder, because the server runs as
+  its own user. Only relative symbolic links that stay inside the folder work.
+- **Scripts of mods** are told that an agent placed an entity by the event `script_raised_built`.
+  Buildings of a mod that does not listen to it may do nothing. What a mod remembers is not cleared by
+  `reset`, so its episodes may depend on earlier ones.
+- Every server loads the mods itself, so large ones make starting slower and take memory once per
+  server. All servers must be ready within two minutes; only `start_servers` and
+  `start_owned_servers` can wait longer, with `ready_timeout`.
+
+Only small mods made for the tests have been tried, not mods from the portal.
 
 ## Training speed
 

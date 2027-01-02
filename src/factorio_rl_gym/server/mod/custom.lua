@@ -53,6 +53,11 @@ function custom.reset()
   environment = setmetatable({
     arena = arena,
     storage = {}, -- hides the mod's own
+    rcon = setmetatable({}, {
+      __index = function()
+        error("return values instead of using rcon, which carries the answer to Python", 2)
+      end,
+    }),
     script = setmetatable({}, {
       __index = function()
         error("use arena.on and arena.every, which end with the episode, instead of script", 2)
@@ -136,8 +141,8 @@ end
 
 -- Calls `handler(event)` once in every `ticks` ticks after the reset, in the last of them.
 function arena.every(ticks, handler)
-  if ticks < 1 or type(handler) ~= "function" then
-    error("arena.every needs at least 1 tick and a function", 2)
+  if type(ticks) ~= "number" or ticks < 1 or ticks % 1 ~= 0 or type(handler) ~= "function" then
+    error("arena.every needs a whole number of ticks, at least 1, and a function", 2)
   end
   arena.on(defines.events.on_tick, function(event)
     if (arena.tick() + 1) % ticks == 0 then

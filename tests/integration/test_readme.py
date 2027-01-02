@@ -35,6 +35,24 @@ def test_the_quick_start_runs_as_a_script(tmp_path):
     assert "steps_per_second" in result.stdout
 
 
+def test_the_readme_saves_images_between_episodes(tmp_path):
+    script = tmp_path / "watch.py"
+    task = readme_example("class KeepFurnaceBurning").split("if __name__")[0]
+    script.write_text(task + readme_example("Image.fromarray"))
+    result = subprocess.run(
+        [sys.executable, script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    # An episode is 20 steps, and the step after it only starts the next one.
+    names = {"episode-0-step-19.png", "episode-10-step-229.png"}
+    assert {path.name for path in (tmp_path / "images").iterdir()} == names
+
+
 def test_the_readme_task_follows_the_gymnasium_api_and_is_repeatable(live_server):
     namespace: dict[str, Any] = {}
     exec(readme_example("class KeepFurnaceBurning"), namespace)
@@ -59,8 +77,9 @@ def test_the_readme_map_task_shows_the_furnace(live_server):
     namespace: dict[str, Any] = {}
     exec(readme_example("class KeepFurnaceBurning"), namespace)
     exec(readme_example("class SeeTheFurnace"), namespace)
-    env = FactorioEnv(Game(live_server.connect()), namespace["SeeTheFurnace"]())
-    check_env(env, skip_render_check=True)
+    game = Game(live_server.connect())
+    env = FactorioEnv(game, namespace["SeeTheFurnace"](), render_mode="rgb_array")
+    check_env(env)
     env.reset(seed=3)
     observation, reward, *_ = env.step(1)
     assert reward == 1

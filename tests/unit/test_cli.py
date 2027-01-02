@@ -3,8 +3,11 @@ from factorio_rl_gym.servers import Server, ServerError
 
 
 def test_start_passes_options_and_prints_servers(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "start_servers", lambda count, port: [Server("a", port + count)])
-    assert cli.main(["start", "-n", "2", "--port", "5000"]) == 0
+    def start(count, port, mods):
+        return [Server(mods, port + count)]
+
+    monkeypatch.setattr(cli, "start_servers", start)
+    assert cli.main(["start", "-n", "2", "--port", "5000", "--mods", "a"]) == 0
     assert capsys.readouterr().out == "a  127.0.0.1:5002\n"
 
 

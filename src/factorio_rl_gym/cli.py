@@ -19,6 +19,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     start = commands.add_parser("start", help="start servers in Docker")
     start.add_argument("-n", "--count", type=int, default=1)
     start.add_argument("--port", type=int, default=DEFAULT_PORT, help="port of the first server")
+    start.add_argument(
+        "--mods", metavar="FOLDER", help="folder of Factorio mods, unpacked or zipped, to load"
+    )
     commands.add_parser("list", help="show running servers")
     commands.add_parser("stop", help="stop and remove all servers")
     args = parser.parse_args(argv)
@@ -28,7 +31,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             stop_servers()
             return 0
         servers = (
-            start_servers(args.count, args.port) if args.command == "start" else list_servers()
+            start_servers(args.count, args.port, mods=args.mods)
+            if args.command == "start"
+            else list_servers()
         )
     except (ServerError, ValueError) as error:
         print(error, file=sys.stderr)
