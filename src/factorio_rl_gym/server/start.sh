@@ -7,6 +7,7 @@ factorio="/opt/factorio/bin/x64/factorio --config /rl-gym/config.ini"
 work=/tmp/rl-gym
 owned=${1:-}
 [ "$owned" = owned ] || exec 2>&1 # `docker logs` keeps the two apart, and Python reads only stdout
+rm -rf "$work/mods" # left over if the container was restarted
 mkdir -p "$work/mods"
 cp /rl-gym/mod-list.json "$work/mods/"
 cp -r /rl-gym/mod "$work/mods/factorio-rl-gym"

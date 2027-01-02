@@ -12,7 +12,14 @@ import pytest
 
 from factorio_rl_gym import Task, start_envs
 from factorio_rl_gym.game import Insert, Place, Scene, View
-from factorio_rl_gym.servers import ServerError, start_owned_servers, start_servers, stop_servers
+from factorio_rl_gym.servers import (
+    ServerError,
+    _docker,
+    _wait_until_ready,
+    start_owned_servers,
+    start_servers,
+    stop_servers,
+)
 
 pytestmark = pytest.mark.live
 
@@ -102,6 +109,16 @@ def test_the_readme_example_plays_with_a_folder_of_mods(tmp_path, monkeypatch):
         assert observations.tolist() == [seen] * 4
         assert infos["tick"].tolist() == [tick] * 4
     envs.close()
+
+
+def test_a_server_with_mods_can_be_restarted(tmp_path):
+    write_mod(tmp_path / "mods", "gem", data=GEM)
+    servers = start_servers(1, first_port=27901, mods=tmp_path / "mods")
+    try:
+        _docker("restart", servers[0].name)
+        _wait_until_ready(servers, timeout=60)
+    finally:
+        stop_servers(servers)
 
 
 def test_a_broken_mod_shows_its_error(tmp_path):
