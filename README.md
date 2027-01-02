@@ -214,7 +214,7 @@ Each string returns a function:
   `state.custom`: numbers, text, booleans, and tables of these. An empty table arrives as `{}`, also
   where you expect a list.
 
-They can use all of Factorio's API except `script`, and these functions:
+They can use all of Factorio's API except `script` and `rcon`, and these functions:
 
 | Function | |
 |---|---|
@@ -223,7 +223,7 @@ They can use all of Factorio's API except `script`, and these functions:
 | `arena.contains(x, y, width, height)` | whether a rectangle of tiles is inside the play area |
 | `arena.entity_at(x, y)` | the agent's entity on a tile, or `nil` |
 | `arena.tick()` | game ticks since the reset |
-| `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks |
+| `arena.every(ticks, handler)` | calls `handler(event)` in the last of every `ticks` ticks, a whole number |
 | `arena.on(defines.events.…, handler)` | calls `handler(event)` on every such [event](https://lua-api.factorio.com/2.0.73/events.html) |
 
 **What lasts.** Global variables, such as `chest` above, are shared by all your Lua. They, the

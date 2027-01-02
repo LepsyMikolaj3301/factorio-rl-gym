@@ -146,6 +146,9 @@ def test_reset_undoes_what_custom_lua_changed(game):
             r"Bad\.lua:1: arena\.on needs",
         ),
         ("return function(arena) arena.every(9, typo) end", r"Bad\.lua:1: arena\.every needs"),
+        ("return function(arena) arena.every(7.5, print) end", r"Bad\.lua:1: arena\.every needs"),
+        ("return function(arena) arena.every(typo, print) end", r"Bad\.lua:1: arena\.every needs"),
+        ("return function() rcon.print('debug') end", r"Bad\.lua:1: return values instead"),
     ],
 )
 def test_errors_in_an_action_raise_and_leave_the_game_usable(game, lua, message):
