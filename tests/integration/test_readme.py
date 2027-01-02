@@ -11,6 +11,7 @@ import pytest
 from gymnasium.utils.env_checker import check_env
 
 from factorio_rl_gym import FactorioEnv, Game
+from factorio_rl_gym.game import Direction, Scene
 
 pytestmark = pytest.mark.live
 
@@ -106,3 +107,15 @@ def test_the_readme_defense_is_lost_by_waiting_and_held_by_striking(live_server)
     assert play(strike=True) == (350, 100)
     exec(readme_example("game.run_lua"), {"game": env.game})
     env.close()
+
+
+def test_the_readme_character_walks_and_crafts(live_server):
+    game = Game(live_server.connect())
+    namespace: dict[str, Any] = {"game": game, "Scene": Scene, "Direction": Direction}
+    exec(readme_example("Craft("), namespace)
+    state = namespace["state"]
+    assert state.inventory == {"iron-plate": 16, "iron-gear-wheel": 1}
+    assert state.character.equipment == {"submachine-gun": 1, "firearm-magazine": 10}
+    assert int(state.character.x) == 13
+    assert namespace["rejected"] is None
+    game.close()

@@ -20,7 +20,7 @@ class LightFurnace(Task[Any, Any]):
     action_space = gymnasium.spaces.Discrete(3)
 
     def scene(self, rng):
-        return Scene(size=8, inventory={"stone-furnace": 1, "coal": 1})
+        return Scene(size=8, inventory={"stone-furnace": 1, "coal": 1}, character=(6, 6))
 
     def observe(self, state):
         return int(state.map.any()) + sum(bool(entity.fuel) for entity in state.entities)

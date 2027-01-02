@@ -19,10 +19,16 @@ _POLL_INTERVAL = 0.0005
 
 
 class Direction(IntEnum):
+    """The diagonals are for :class:`Walk` and some rails. Other entities cannot face them."""
+
     NORTH = 0
+    NORTHEAST = 2
     EAST = 4
+    SOUTHEAST = 6
     SOUTH = 8
+    SOUTHWEST = 10
     WEST = 12
+    NORTHWEST = 14
 
 
 @dataclass(frozen=True)
@@ -217,6 +223,69 @@ class RemoveTile(Action):
 
 
 @dataclass(frozen=True)
+class Walk(Action):
+    """Walk in ``direction`` during this step. Needs ``Scene.character``, as all actions below."""
+
+    direction: Direction
+
+
+@dataclass(frozen=True)
+class Craft(Action):
+    """Start to make ``recipe`` by hand ``count`` times, with the parts it needs.
+
+    This takes game time, during which the agent can do other things. The ingredients leave the
+    inventory at once. Orders are made one after another.
+    """
+
+    recipe: str
+    count: int = 1
+
+
+@dataclass(frozen=True)
+class Equip(Action):
+    """Put on a gun, armour or up to ``count`` magazines, by default as many as fit.
+
+    What was there before goes to the inventory, with a gun also its ammunition. ``count=0`` only
+    takes the item off, also from the slots that the game fills with what the character crafts.
+    """
+
+    item: str
+    count: int | None = None
+
+
+@dataclass(frozen=True)
+class Shoot(Action):
+    """Shoot during this step at the enemy in range that is nearest to (x, y).
+
+    In a vehicle, this uses its first gun that has ammunition.
+    """
+
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class EnterVehicle(Action):
+    """Get into the car or tank at (x, y)."""
+
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class LeaveVehicle(Action):
+    """Stop the vehicle and get out next to it."""
+
+
+@dataclass(frozen=True)
+class Drive(Action):
+    """Drive during this step. Afterwards the vehicle rolls on until it stops."""
+
+    pedal: Literal["accelerating", "braking", "reversing", "nothing"]
+    steer: Literal["left", "straight", "right"] = "straight"
+
+
+@dataclass(frozen=True)
 class ResourcePatch:
     """A rectangle of ore with ``amount`` on every tile."""
 
@@ -234,6 +303,7 @@ class Scene:
 
     ``lua`` is a string that returns ``function(arena, args)``, which runs once the rest is built.
     ``args`` is ``lua_args``, which can hold anything that fits in JSON.
+    ``character`` is the tile on which the agent's body starts, or ``None`` for no body.
     """
 
     size: int
@@ -241,6 +311,7 @@ class Scene:
     inventory: Mapping[str, int] = field(default_factory=dict)
     lua: str | None = None
     lua_args: Mapping[str, Any] = field(default_factory=dict)
+    character: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -278,12 +349,29 @@ class Entity:
 
 
 @dataclass(frozen=True)
+class Character:
+    """The agent's body. (x, y) is its exact position, so the middle of tile (3, 3) is (3.5, 3.5).
+
+    ``equipment`` counts the guns, ammunition and armour it uses, which are not in the inventory.
+    ``crafting`` counts the recipes still to be made by hand, those of parts included.
+    """
+
+    x: float
+    y: float
+    health: float
+    equipment: Mapping[str, int]
+    crafting: Mapping[str, int]
+    vehicle: str | None = None
+
+
+@dataclass(frozen=True)
 class State:
     """The world after the last step. ``tick`` and ``produced`` count from the reset.
 
     ``map`` is a read-only ``uint8`` array indexed ``[y, x]``: 0 is a tile with nothing from
     ``View.map``, 1 is its first name, 2 its second. It is ``None`` if the view has no names.
-    ``custom`` is what ``View.lua`` returned.
+    ``custom`` is what ``View.lua`` returned. ``character`` is ``None`` if the scene has none or it
+    is dead.
     """
 
     tick: int
@@ -292,6 +380,7 @@ class State:
     produced: Mapping[str, int]
     map: np.ndarray | None = None
     custom: Any = None
+    character: Character | None = None
 
 
 class _NoEntities(Sequence[Entity]):
@@ -376,6 +465,7 @@ class Game:
             produced=state["produced"],
             map=_decode_map(state["map"]) if "map" in state else None,
             custom=state.get("custom"),
+            character=Character(**state["character"]) if "character" in state else None,
         )
 
     def _call(self, operation: str, **arguments: Any) -> dict[str, Any]:

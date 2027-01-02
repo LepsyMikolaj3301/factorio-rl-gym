@@ -4,12 +4,8 @@ local items = require("items")
 -- All items that could come out of what covers a rectangle of tiles.
 local function contents(arena, x, y, width, height)
   local list = {}
-  for _, entity in
-    pairs(arena.surface().find_entities_filtered({
-      area = { { x + 0.1, y + 0.1 }, { x + width - 0.1, y + height - 0.1 } },
-      force = arena.force(),
-    }))
-  do
+  local area = { { x + 0.1, y + 0.1 }, { x + width - 0.1, y + height - 0.1 } }
+  for _, entity in pairs(arena.entities(area)) do
     for _, item in pairs(items.of(entity)) do
       list[#list + 1] = item
     end
@@ -21,10 +17,7 @@ return function(arena, action)
   local prototype = prototypes.entity[action.name] or error("unknown entity: " .. action.name)
   local item = (prototype.items_to_place_this or {})[1]
     or error("entity cannot be placed: " .. action.name)
-  local width, height = prototype.tile_width, prototype.tile_height
-  if action.direction % 8 == 4 then
-    width, height = height, width
-  end
+  local width, height = arena.size_of(prototype, action.direction)
 
   local surface, inventory = arena.surface(), arena.inventory()
   if inventory.get_item_count(item.name) < item.count then
@@ -32,6 +25,15 @@ return function(arena, action)
   end
   if not arena.contains(action.x, action.y, width, height) then
     return "outside the arena"
+  end
+  -- The game would turn it to a direction that it can face. Only some rail entities have diagonals.
+  if
+    action.direction % 4 ~= 0
+    and prototype.supports_direction
+    and not prototype.has_flag("building-direction-8-way")
+    and not prototype.has_flag("building-direction-16-way")
+  then
+    return "cannot face there"
   end
   local entity = {
     name = action.name,

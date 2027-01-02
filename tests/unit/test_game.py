@@ -8,7 +8,7 @@ import pytest
 from factorio_rcon import RCONClosed
 
 from factorio_rl_gym import game as game_module
-from factorio_rl_gym.game import Action, Game, GameError, Insert, Scene, View
+from factorio_rl_gym.game import Action, Character, Game, GameError, Insert, Scene, View
 
 STATE = {
     "tick": 60,
@@ -67,6 +67,7 @@ def test_reset_sends_the_scene_and_the_default_view():
         "size": 8,
         "resources": [],
         "inventory": {"coal": 1},
+        "character": None,
         "lua": None,
         "lua_args": {},
     }
@@ -89,6 +90,17 @@ def test_custom_lua_is_sent_with_its_fields_and_its_result_is_in_the_state():
         "lua": "heal",
         "fields": {"name": "wall", "type": 2},
     }
+
+
+def test_the_state_describes_the_character():
+    body = {"x": 1.5, "y": 2, "health": 250, "equipment": {}, "crafting": {"pipe": 2}}
+    connection = FakeConnection({}, {"state": STATE | {"character": body}}, {}, {"state": STATE})
+    game = Game(connection)
+    assert game.reset(Scene(8, character=(1, 2))).character == Character(
+        1.5, 2, 250, {}, {"pipe": 2}
+    )
+    assert connection.requests[0]["scene"]["character"] == [1, 2]
+    assert game.step(None, 0)[0].character is None
 
 
 def test_an_action_without_lua_is_refused():

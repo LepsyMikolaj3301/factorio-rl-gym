@@ -1,12 +1,16 @@
 """Random play neither creates nor loses items. Agents would find and exploit it."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from factorio_rl_gym.game import (
     Action,
     CopySettings,
+    Craft,
     Direction,
+    Equip,
     Game,
     Insert,
     LimitSlots,
@@ -108,7 +112,16 @@ return function(arena)
     end
   end
 
-  add_inventory(arena.inventory())
+  local character = arena.character()
+  if character then
+    for _, entry in pairs(character.crafting_queue or {}) do
+      for _, ingredient in pairs(prototypes.recipe[entry.recipe].ingredients) do
+        count(ingredient.name, ingredient.amount * entry.count)
+      end
+    end
+  else
+    add_inventory(arena.inventory())
+  end
   for _, entity in pairs(surface.find_entities_filtered({ force = { "player", "neutral" } })) do
     if entity.type == "item-entity" then
       add(entity.stack)
@@ -116,7 +129,7 @@ return function(arena)
       count(entity.name, entity.amount)
     elseif entity.type == "tree" then
       count("wood", 4)
-    elseif entity.type ~= "corpse" then -- a tree leaves a stump
+    elseif entity.type ~= "corpse" and entity ~= character then -- a tree leaves a stump
       count(entity.name, 1)
     end
     for index = 1, entity.get_max_inventory_index() do
@@ -164,7 +177,11 @@ arena.entity_at(3, 8).insert_fluid({ name = "water", amount = 1000 })
 arena.entity_at(6, 8).insert_fluid({ name = "crude-oil", amount = 50 })
 local inventory = arena.inventory()
 inventory.sort_and_merge()
-inventory.resize(#inventory - inventory.count_empty_stacks())
+if arena.character() then
+  inventory.insert({ name = "wood", count = 100 * inventory.count_empty_stacks() })
+else
+  inventory.resize(#inventory - inventory.count_empty_stacks())
+end
 """
 
 SCENE = Scene(
@@ -193,6 +210,16 @@ START = [
 ]
 
 
+# With a body, these too. Items that vehicles burn and guns shoot are gone, as in the game.
+EQUIPMENT = {
+    "submachine-gun": 1,
+    "shotgun": 1,
+    "shotgun-shell": 3,
+    "modular-armor": 1,
+    "light-armor": 1,
+}
+
+
 def random_action(rng: np.random.Generator, state: State) -> Action:
     def pick(options):
         options = list(options)
@@ -210,7 +237,7 @@ def random_action(rng: np.random.Generator, state: State) -> Action:
     def anywhere():
         return (int(value) for value in rng.integers(-1, SIZE + 1, 2))
 
-    direction = pick(Direction)
+    direction = pick([Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST])
     replace = pick([True, False])
     carried = pick(state.inventory)
     inside = pick([item for entity in state.entities for item in entity.items] or [carried])
@@ -241,13 +268,20 @@ def random_action(rng: np.random.Generator, state: State) -> Action:
         lambda: PlaceTile(pick(TILES), pick(range(7, 11)), pick([0, 1])),
         lambda: RemoveTile(pick(range(7, 11)), pick([0, 1])),
     ]
+    if state.character and rng.random() < 0.3:
+        actions = [
+            lambda: Craft(
+                pick(["iron-gear-wheel", "firearm-magazine", "iron-chest"]), pick([1, 9])
+            ),
+            lambda: Equip(pick([*EQUIPMENT, "firearm-magazine"]), pick([None, 2, 0])),
+        ]
     return pick(actions)()
 
 
-def play(game: Game, seed: int, steps: int) -> set[str]:
+def play(game: Game, scene: Scene, seed: int, steps: int) -> set[str]:
     """Return the names of the actions that succeeded at least once."""
     rng = np.random.default_rng(seed)
-    game.reset(SCENE, View(lua=TOTALS))
+    game.reset(scene, View(lua=TOTALS))
     for action in START:
         assert game.step(action, 0)[1] is None, action
     game.run_lua(FILL)
@@ -277,8 +311,20 @@ def play(game: Game, seed: int, steps: int) -> set[str]:
     return succeeded
 
 
+BODY_ACTIONS = {"Craft", "Drive", "EnterVehicle", "Equip", "LeaveVehicle", "Shoot", "Walk"}
+
+
 def test_random_play_conserves_items(live_server):
     game = Game(live_server.connect())
-    succeeded = play(game, seed=2, steps=300)
-    assert succeeded == {cls.__name__ for cls in Action.__subclasses__() if cls.lua is None}
+    succeeded = play(game, SCENE, seed=2, steps=300)
+    built_in = {cls.__name__ for cls in Action.__subclasses__() if cls.lua is None}
+    assert succeeded == built_in - BODY_ACTIONS
+    game.close()
+
+
+def test_random_play_with_a_body_conserves_items(live_server):
+    game = Game(live_server.connect())
+    scene = replace(SCENE, character=(2, 9), inventory={**SCENE.inventory, **EQUIPMENT})
+    succeeded = play(game, scene, seed=2, steps=300)
+    assert {"Craft", "Equip", "Insert", "Take", "Remove", "Place", "Mine"} <= succeeded
     game.close()

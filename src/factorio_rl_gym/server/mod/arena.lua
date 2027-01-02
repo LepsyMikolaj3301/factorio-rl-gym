@@ -1,6 +1,8 @@
 -- The square play area: tiles (0, 0) to (size - 1, size - 1) of a separate, empty surface.
 -- Entities are addressed by their top-left tile, or any tile they cover.
 
+local body = require("body")
+
 local arena = {}
 
 local SURFACE = "rl-gym"
@@ -36,9 +38,29 @@ function arena.tick()
   return game.tick - storage.started_at
 end
 
--- What the agent carries.
+-- The agent's body, or nil if the scene has none or it has died.
+function arena.character()
+  local character = storage.character
+  return character and character.valid and character or nil
+end
+
+-- What the agent carries. Once its body has died, this is an inventory without slots.
 function arena.inventory()
-  return storage.inventory
+  local character = arena.character()
+  return character and character.get_main_inventory() or storage.inventory
+end
+
+-- Whether the agent's body is at most `distance`, by default its reach, from the middle of a tile,
+-- or of the nearest one in a rectangle of tiles. Without a body the agent reaches everything.
+function arena.in_reach(x, y, distance, width, height)
+  local character = arena.character()
+  if not character then
+    return true
+  end
+  local body_x, body_y = character.position.x - 0.5, character.position.y - 0.5
+  local dx = math.max(x, math.min(x + (width or 1) - 1, body_x)) - body_x
+  local dy = math.max(y, math.min(y + (height or 1) - 1, body_y)) - body_y
+  return dx * dx + dy * dy <= (distance or character.reach_distance) ^ 2
 end
 
 -- Brings back the checkerboard of lab tiles wherever something else, such as water, was laid.
@@ -84,18 +106,26 @@ function arena.reset(scene)
   -- Unlocks everything without the productivity and speed bonuses that research would add.
   arena.force().enable_all_recipes()
 
+  storage.size = size
+  local at = scene.character
+  if at and not arena.contains(at[1], at[2], 1, 1) then
+    error("the character is outside the arena")
+  end
+  body.reset(surface, arena.force(), at)
+  if at then
+    arena.on(defines.events.on_tick, body.keep_inside)
+  end
   if storage.inventory then
     storage.inventory.destroy()
   end
-  storage.inventory = game.create_inventory(200)
+  storage.inventory = game.create_inventory(at and 0 or 200)
   for name, count in pairs(scene.inventory) do
-    local inserted = storage.inventory.insert({ name = name, count = count })
+    local inserted = arena.inventory().insert({ name = name, count = count })
     if inserted < count then
       error("starting inventory does not fit: " .. name)
     end
   end
 
-  storage.size = size
   storage.started_at = game.tick
 end
 
@@ -103,16 +133,39 @@ function arena.contains(left, top, width, height)
   return left >= 0 and top >= 0 and left + width <= storage.size and top + height <= storage.size
 end
 
+-- The agent's entities in `area`, by default everywhere, without its body.
+function arena.entities(area)
+  local found = arena.surface().find_entities_filtered({ area = area, force = arena.force() })
+  for index = 1, storage.character and #found or 0 do
+    if found[index] == storage.character then
+      table.remove(found, index)
+      break
+    end
+  end
+  return found
+end
+
+-- The tiles an entity covers: left, top, width and height.
+function arena.tiles(entity)
+  local width, height = entity.tile_width, entity.tile_height
+  local left = math.floor(entity.position.x - width / 2 + 0.5)
+  return left, math.floor(entity.position.y - height / 2 + 0.5), width, height
+end
+
+-- The width and height of an entity that would be placed facing `direction`.
+function arena.size_of(prototype, direction)
+  if direction % 8 == 4 then
+    return prototype.tile_height, prototype.tile_width
+  end
+  return prototype.tile_width, prototype.tile_height
+end
+
 -- The agent's entity covering a tile of the play area, or nil.
 function arena.entity_at(x, y)
   if not arena.contains(x, y, 1, 1) then
     return nil
   end
-  return arena.surface().find_entities_filtered({
-    area = { { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } },
-    force = arena.force(),
-    limit = 1,
-  })[1]
+  return arena.entities({ { x + 0.25, y + 0.25 }, { x + 0.75, y + 0.75 } })[1]
 end
 
 local function add_contents(total, contents)
@@ -136,12 +189,13 @@ local function describe(entity)
       add_contents(items, entity.get_transport_line(line).get_contents())
     end
   end
+  local x, y, width, height = arena.tiles(entity)
   return {
     name = entity.name,
-    x = math.floor(entity.position.x - entity.tile_width / 2 + 0.5),
-    y = math.floor(entity.position.y - entity.tile_height / 2 + 0.5),
-    width = entity.tile_width,
-    height = entity.tile_height,
+    x = x,
+    y = y,
+    width = width,
+    height = height,
     direction = entity.direction,
     status = status_names[entity.status],
     fuel = fuel,
@@ -151,7 +205,7 @@ end
 
 local function entities()
   local described = {}
-  for _, entity in pairs(arena.surface().find_entities_filtered({ force = arena.force() })) do
+  for _, entity in pairs(arena.entities()) do
     described[#described + 1] = describe(entity)
   end
   return described
@@ -206,10 +260,11 @@ end
 function arena.state()
   local view = storage.view
   local inventory = {}
-  add_contents(inventory, storage.inventory.get_contents())
+  add_contents(inventory, arena.inventory().get_contents())
   return {
     tick = arena.tick(),
     inventory = inventory,
+    character = body.describe(),
     entities = view.entities and entities() or nil,
     map = #view.map > 0 and map(view.map) or nil,
     produced = arena.force().get_item_production_statistics(arena.surface()).input_counts,
