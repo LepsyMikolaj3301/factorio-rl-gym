@@ -145,7 +145,8 @@ if __name__ == "__main__":
 `envs.render()` returns one picture per game. To save them all, put the number of the game in the
 file name too.
 
-For videos of whole episodes, use Gymnasium's wrapper (needs `pip install moviepy`):
+For videos of whole episodes, use Gymnasium's wrapper (needs Gymnasium 1.2.1 or later and
+`pip install moviepy`):
 
 ```python
 envs = gymnasium.wrappers.vector.RecordVideo(

@@ -273,6 +273,18 @@ def test_render_shows_the_whole_arena_and_changes_nothing(game, console):
     assert arrow[:, :15].sum() > arrow[:, 15:].sum() > 0
 
 
+def test_render_shows_a_building_above_the_oil_it_covers(game):
+    oil = [ResourcePatch("crude-oil", 3, 3, 1, 1), ResourcePatch("crude-oil", 7, 7, 1, 1)]
+    game.reset(Scene(size=8, resources=oil, inventory={"pumpjack": 1}))
+    bare = game.render()[4::32, 4::32]
+    assert (bare[2:5, 2:5] == bare[7, 7]).all()
+    assert (bare[6:, 6:] == bare[7, 7]).all()  # cut off by the edge
+    _, rejected = game.step(Place("pumpjack", 2, 2), 0)
+    assert rejected is None
+    covered = game.render()[4::32, 4::32]
+    assert (covered[2:5, 2:5] != bare[7, 7]).any(axis=2).all()
+
+
 def test_map_keeps_an_entity_that_is_partly_outside(game, console):
     game.reset(Scene(size=4), View(map=["biter-spawner"]))
     console('surface.create_entity({name = "biter-spawner", position = {-0.5, 4.5}})')

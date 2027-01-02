@@ -73,18 +73,17 @@ return function(arena)
     if not REMAINS[entity.type] and (width > 0 or entity.unit_number) then
       local key = entity.name .. " " .. entity.force.name
       local color = indices[key] or index_of(key, entity_color(entity, force))
-      if entity.type == "resource" and width == 1 then
-        paint(position, color)
+      width, height = math.max(1, width), math.max(1, height)
+      local left = math.floor(position.x - width / 2 + 0.5)
+      local top = math.floor(position.y - height / 2 + 0.5)
+      if entity.type == "resource" then -- part of the ground, so that buildings cover it
+        for x = math.max(0, left), math.min(size, left + width) - 1 do
+          for y = math.max(0, top), math.min(size, top + height) - 1 do
+            paint({ x = x, y = y }, color)
+          end
+        end
       else
-        width, height = math.max(1, width), math.max(1, height)
-        entities[#entities + 1] = {
-          color,
-          math.floor(position.x - width / 2 + 0.5),
-          math.floor(position.y - height / 2 + 0.5),
-          width,
-          height,
-          facing(entity),
-        }
+        entities[#entities + 1] = { color, left, top, width, height, facing(entity) }
       end
     end
   end
